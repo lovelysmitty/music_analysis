@@ -1,0 +1,1406 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>簡譜 karaoke</title>
+<style>
+/* THE KARAOKE SCORE.
+   Three states for a note:
+     - unsung  : dim, the note is still to come
+     - sung    : warm, the note has been sung
+     - now     : lit, the note is sounding
+   The underlines of the 簡譜 are drawn as a stack of shadows under the
+   digit, and the octave dots as a mark above it, so the score reads as
+   music and not as a list of numbers.
+*/
+
+:root {
+  --bg: #0d1117;
+  --panel: #161b22;
+  --line: #263041;
+  --unsung: #55627a;
+  --sung: #f0a35e;
+  --now: #6fe3ff;
+  --text: #e6edf3;
+  --dim: #8b98ab;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Noto Sans CJK TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.wrap {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 24px 20px 60px;
+}
+
+header h1 {
+  margin: 0 0 4px;
+  font-size: 22px;
+  letter-spacing: 0.02em;
+}
+
+header .meta {
+  color: var(--dim);
+  font-size: 13px;
+  margin-bottom: 16px;
+}
+
+/* --- the score --------------------------------------------------------- */
+.score-frame {
+  position: relative;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+#score {
+  height: 62vh;
+  min-height: 320px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 45vh 24px;
+  scrollbar-width: thin;
+  scroll-behavior: smooth;
+  /* The edges fade, so the music runs off into the dark. */
+  mask-image: linear-gradient(to bottom, transparent 0, #000 18%, #000 82%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18%, #000 82%, transparent 100%);
+}
+
+.bar {
+  display: flex;
+  align-items: flex-end;
+  gap: 18px;
+  min-height: 92px;
+  padding: 6px 4px;
+  border-left: 2px solid transparent;
+  transition: border-color 0.25s ease;
+}
+
+.bar.playing { border-left-color: var(--now); }
+
+.bar-no {
+  color: #3b4657;
+  font-size: 12px;
+  align-self: center;
+  min-width: 20px;
+  text-align: right;
+}
+
+.note {
+  position: relative;
+  display: inline-block;
+  min-width: 34px;
+  text-align: center;
+  font-size: 40px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--unsung);
+  cursor: pointer;
+  transition: color 0.12s linear, transform 0.12s ease, text-shadow 0.12s linear;
+  user-select: none;
+}
+
+.note .digits {
+  display: inline-block;
+  /* The underlines of the 簡譜: one shadow for an eighth, two for a
+     sixteenth. */
+}
+
+.note.sung { color: var(--sung); }
+
+.note.now {
+  color: var(--now);
+  transform: scale(1.22);
+  text-shadow: 0 0 18px rgba(111, 227, 255, 0.55);
+}
+
+.note.rest { color: #39424f; }
+
+/* The octave marks. */
+.note .octave {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 15px;
+  line-height: 1;
+  color: inherit;
+  opacity: 0.85;
+}
+
+.note .octave.up { top: -13px; }
+.note .octave.down { bottom: -13px; }
+
+/* The beams, drawn as shadows under the digit. */
+.note.beam1 .digits { box-shadow: 0 3px 0 0 currentColor; }
+.note.beam2 .digits { box-shadow: 0 3px 0 0 currentColor, 0 6px 0 0 currentColor; }
+.note.beam3 .digits { box-shadow: 0 3px 0 0 currentColor, 0 6px 0 0 currentColor, 0 9px 0 0 currentColor; }
+
+/* --- the transport ----------------------------------------------------- */
+.transport {
+  position: sticky;
+  bottom: 0;
+  margin-top: 18px;
+  background: linear-gradient(to top, var(--bg) 60%, transparent);
+  padding: 14px 0 4px;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+button {
+  background: #1f2937;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 9px 16px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+button:hover { background: #273347; }
+button.primary { background: #1d4ed8; border-color: #2563eb; }
+button.primary:hover { background: #2563eb; }
+
+#progress {
+  flex: 1 1 220px;
+  height: 8px;
+  background: #202836;
+  border-radius: 6px;
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+}
+
+#progressFill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+  background: linear-gradient(90deg, var(--sung), var(--now));
+}
+
+.clock {
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+  font-size: 13px;
+  min-width: 108px;
+  text-align: right;
+}
+
+.now-playing {
+  color: var(--now);
+  font-size: 13px;
+  min-height: 18px;
+  margin-top: 6px;
+}
+
+.status {
+  margin-top: 16px;
+  color: var(--dim);
+  font-size: 13px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.status .warn { color: #f0a35e; }
+.status code {
+  background: #0b0f16;
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+
+.hint {
+  color: #6b7789;
+  font-size: 12px;
+  margin-top: 10px;
+}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 id="title">簡譜 karaoke</h1>
+    <div class="meta" id="meta">loading…</div>
+  </header>
+
+  <div class="score-frame">
+    <div id="score" aria-label="the score"></div>
+  </div>
+
+  <div class="transport">
+    <div class="controls">
+      <button id="btnBack" title="back five seconds">⏪</button>
+      <button id="btnPlay" class="primary" title="play or pause (space)">▶</button>
+      <button id="btnFwd" title="forward five seconds">⏩</button>
+      <div id="progress"><div id="progressFill"></div></div>
+      <div class="clock" id="clock">00:00 / 00:00</div>
+    </div>
+    <div class="now-playing" id="nowPlaying"></div>
+  </div>
+
+  <div class="status" id="status"></div>
+  <div class="hint">
+    Space plays and pauses. ← and → jump five seconds. Click a note to go to it.
+  </div>
+</div>
+<script>
+window.KARAOKE_CONFIG = {"title":"簡譜 karaoke","jianpu":"jianpu.txt","jianpuText":"1=F# 4/4 ♩=120\n1,, 7,,, 1,, 7,, |\n7 3, 3, 7,, |\n3, 2, 2,, 7 |\n3, 7, 3, 3,, |\n3,, 7,,, 6,,, 3,, |\n3, 7, 1 7, |\n7, 3, 5,, 5, |\n7, 5, 7, 5, |\n5,, 5, 2 6, |\n4,, 6,,, 6,,, 6,, |\n2, 7,, 7,,, - |\n3,, 6,, 3, 4, |\n2, 5,, 3, 3,, |\n3, 3,, 1, 3, |\n3 3, 3,, 3, |\n7,, 3,, 7,, 3 - - |\n1, - |\n2, 2 3 2 |\n3, 5,, 3, - |\n3,, 1,, 5,,, 5,, |\n7,, 7,,, 1,, 4,, |\n5,, - - 4,, |\n7,,, 4,, 5,, 5,, |\n1, 1,, 1, 5,, |\n2, 5,, 2,, 6,, |\n2, 6,, - - |\n7,, 7,, 7,,, 2,, |\n4,, 5,, 4,, - - - |\n4,, 3,, |\n1,, - 5,, 2,, |\n1,, 2 2, 5,, |\n1,, 5,, 5,, 6,, |\n7,,, 5,, 1,, 5,, |\n2, 5,, 5,, - |\n4,, 1,, 6,,, 5,, |\n6,, 6,,, 7,,, 7,,, - |\n6,,, 7,,, 5, |\n4, 2, 2, 3,, |\n4,, 7,, 5,, 4,, |\n4,, 7,,, 4,, 4,, |\n6,, 4,, 4,, 4,, |\n4,, 2,, 2 2 |\n6 7 1' 2' |\n2' 4' 4' 4' |\n4' 4' 4' 7 |\n1' 4' 1 4,, |\n2, 3, 4, 2' |\n2, 4,, 3,, 7,,, |\n7,, 7,,, 4, 1, |\n3, 2,, 5,, 4,, |\n5,, 4,, 5,, 3, |\n3,, 5, 3,, 1,, |\n7,,, 1,, 4' - |\n3,, 1,, 2,, 6,,, |\n6,,, 2,, - 4,, |\n4,, 2,, 5,,, 5,, |\n5,,, 5,, 5,, 6,, |\n2,, 5,,, - 2,, |\n5,,, 5,, 4' 4' |\n4' 4' 3' 7 |\n3 4' 6 4 |\n5, 7,, 6,, 7,,, |\n6,, 6,, 7,, 2,, |\n2,, 7,, 2,, 2,, |\n2,, 3,, 1,, 1,, |\n1,, 1,, - - |\n4,, 5,, 2, 5,, |\n6,, 5,, 1,, 2, |\n2,, 2,, 6,,, 7,,, - |\n3,, 7,, 5,, |\n5,, 1,, 4, 7,,, |\n4, 6, 5, 5, |\n4, 3, 4, 4, |\n5, 4, 4, 3, |\n3,, 3,, 4' 4' |\n4' 4' 4' 4' |\n4' 4' 4' 4' |\n4' 4' 4' 4' |\n4' 4' 2,, 4' |\n2,, 2,, 3,, 4' |\n3,, - - - |\n3,, 3,, |\n3,, 4' 4' 4' |\n4' 4' 4' 4' |\n4' 4' 2,, - |\n2,, 4' 3,, - - |\n4' 3,, 3,, |\n2,, 2,, 2,, 4' |\n4' 4' 4' 4' |\n4' 4' 4' 4' |\n2,, 4' 2,, 3,, |\n4' 3,, - - |\n4' 3,, - - |\n4,, 4' 4' 4' |\n4' 4' 4' 4' |\n4' 4' - - |\n7,,, 4' 7,,, 4' |\n3,, - - 4' |\n3,, - - 7 |\n1 7, 3,, 7,,, |\n7 3, 3,, 2,, - |\n7 3, 7, |\n7,, 3,, 6 6 |\n7, 3,, 7, 1 - |\n2, 6 2, |\n5, 2, 2,, - |\n1,, 3,, 7,, 7, |\n7,, 7,,, 7,,, 7 |\n3, - 2,, 1,, |\n7,, 3,, 2, 3,, |\n2,, 4, 1, 7,, |\n3,, 7,, 7,, 5,, |\n5,, 4' 1,, 4' |\n1,, - 4' 4' |\n1,, 3,, 3, 3, |\n3,, 4' 1,, 4' |\n7,,, - - 2,, |\n2,, 7,,, - 4' |\n4' 6 1,, - |\n4' 4' 4' 1,, |\n3,, 3, 3, 4' |\n1,, - 4' 7,,, - |\n2,, 4' 4,, |\n3,, 4, 3 1,, |\n3,, 3,, 4,, 5,, |\n4,, 4,, 4,, 3,, |\n2,, 7,,, 4' 1,, - |\n4' 4' 1,, |\n2,, 3,, 3,, 1,, - - |\n4' 7,,, - - - |\n5,, |\n1, 5,, 1,, 7,,, |\n1,, 7,,, 1,, 1,, |\n4' 4' 6,,, - |\n6,,, 7,,, - - |\n4' - - 4' |\n7,,, 4,, 4,, 4,, |\n3,, - 7,,, 4' |\n4' - 1,, 2,, - - |\n2,, 2,, |\n3,, - - - |\n7,,, 4' - |\n4' 1,, - 1,, |\n2,, - - - |\n4' - - 2,, |\n3,, 4,, 5,,, 5,, - |\n5,,, 5,, 5,, |\n4' - - 4,, |\n4,, 4' 4,, 3,, |\n4' 7,,, - - |\n2,, 7,, 3,, - - |\n2,, 2,, 1,, |\n1,, 1,, 1,, 1,, |\n4' 6,,, - - |\n6,,, 7,,, - - |\n2,, 3,, 4' - - - |\n |\n3' - |\n4' 3' 2,, |\n3' 4' 2,, - |\n3,, 4' 3,, - - - |\n |\n3,, 4' - |\n3' 4' 3' 4' - |\n3' 2,, - |\n4' 3,, 2,, 3,, - |\n4' 3,, 2,, |\n2,, 2,, 4' - - - |\n3' 4' - |\n2,, 4' 3,, - - |\n4' 3,, - |\n4,, 4' 4' |\n4' 3' 4' 4' - |\n6,,, |\n","timing":"timing.json","timingData":[{"start_ms":0,"end_ms":255,"midi":42},{"start_ms":255,"end_ms":395,"midi":41},{"start_ms":395,"end_ms":418,"midi":42},{"start_ms":418,"end_ms":441,"midi":53},{"start_ms":441,"end_ms":813,"midi":77},{"start_ms":813,"end_ms":1254,"midi":58},{"start_ms":1254,"end_ms":1300,"midi":58},{"start_ms":1300,"end_ms":1440,"midi":53},{"start_ms":1440,"end_ms":1672,"midi":58},{"start_ms":1672,"end_ms":1695,"midi":57},{"start_ms":1695,"end_ms":2090,"midi":44},{"start_ms":2090,"end_ms":2299,"midi":77},{"start_ms":2299,"end_ms":2508,"midi":58},{"start_ms":2508,"end_ms":2995,"midi":65},{"start_ms":2995,"end_ms":3065,"midi":58},{"start_ms":3065,"end_ms":3390,"midi":46},{"start_ms":3390,"end_ms":3460,"midi":46},{"start_ms":3460,"end_ms":3576,"midi":41},{"start_ms":3576,"end_ms":3808,"midi":39},{"start_ms":3808,"end_ms":4087,"midi":46},{"start_ms":4087,"end_ms":4110,"midi":58},{"start_ms":4110,"end_ms":4156,"midi":65},{"start_ms":4156,"end_ms":4180,"midi":66},{"start_ms":4180,"end_ms":4226,"midi":65},{"start_ms":4226,"end_ms":4272,"midi":65},{"start_ms":4272,"end_ms":4296,"midi":58},{"start_ms":4296,"end_ms":4435,"midi":49},{"start_ms":4435,"end_ms":4481,"midi":61},{"start_ms":4481,"end_ms":4690,"midi":65},{"start_ms":4690,"end_ms":4969,"midi":61},{"start_ms":4969,"end_ms":5503,"midi":65},{"start_ms":5503,"end_ms":5666,"midi":61},{"start_ms":5666,"end_ms":5851,"midi":49},{"start_ms":5851,"end_ms":5875,"midi":61},{"start_ms":5875,"end_ms":6316,"midi":68},{"start_ms":6316,"end_ms":6385,"midi":63},{"start_ms":6385,"end_ms":6432,"midi":47},{"start_ms":6432,"end_ms":6850,"midi":39},{"start_ms":6850,"end_ms":7454,"midi":39},{"start_ms":7454,"end_ms":7732,"midi":51},{"start_ms":7732,"end_ms":7964,"midi":57},{"start_ms":7964,"end_ms":8011,"midi":53},{"start_ms":8011,"end_ms":8986,"midi":41},{"start_ms":8986,"end_ms":9009,"midi":46},{"start_ms":9009,"end_ms":9172,"midi":51},{"start_ms":9172,"end_ms":9311,"midi":58},{"start_ms":9311,"end_ms":9474,"midi":59},{"start_ms":9474,"end_ms":9683,"midi":56},{"start_ms":9683,"end_ms":9938,"midi":49},{"start_ms":9938,"end_ms":10310,"midi":58},{"start_ms":10310,"end_ms":10472,"midi":46},{"start_ms":10472,"end_ms":10519,"midi":58},{"start_ms":10519,"end_ms":10635,"midi":46},{"start_ms":10635,"end_ms":10867,"midi":54},{"start_ms":10867,"end_ms":10890,"midi":58},{"start_ms":10890,"end_ms":11006,"midi":70},{"start_ms":11006,"end_ms":11029,"midi":58},{"start_ms":11029,"end_ms":11331,"midi":46},{"start_ms":11331,"end_ms":11494,"midi":58},{"start_ms":11494,"end_ms":11540,"midi":53},{"start_ms":11540,"end_ms":11633,"midi":46},{"start_ms":11633,"end_ms":11703,"midi":53},{"start_ms":11703,"end_ms":13259,"midi":70},{"start_ms":13259,"end_ms":14211,"midi":54},{"start_ms":14211,"end_ms":14559,"midi":56},{"start_ms":14559,"end_ms":14582,"midi":69},{"start_ms":14582,"end_ms":14791,"midi":70},{"start_ms":14791,"end_ms":15000,"midi":69},{"start_ms":15000,"end_ms":15093,"midi":58},{"start_ms":15093,"end_ms":15372,"midi":49},{"start_ms":15372,"end_ms":16486,"midi":58},{"start_ms":16486,"end_ms":16509,"midi":46},{"start_ms":16509,"end_ms":16533,"midi":42},{"start_ms":16533,"end_ms":16672,"midi":37},{"start_ms":16672,"end_ms":16695,"midi":49},{"start_ms":16695,"end_ms":17090,"midi":53},{"start_ms":17090,"end_ms":17578,"midi":41},{"start_ms":17578,"end_ms":17949,"midi":42},{"start_ms":17949,"end_ms":17972,"midi":48},{"start_ms":17972,"end_ms":19273,"midi":49},{"start_ms":19273,"end_ms":19528,"midi":48},{"start_ms":19528,"end_ms":19714,"midi":41},{"start_ms":19714,"end_ms":19760,"midi":48},{"start_ms":19760,"end_ms":20132,"midi":49},{"start_ms":20132,"end_ms":20155,"midi":49},{"start_ms":20155,"end_ms":20550,"midi":54},{"start_ms":20550,"end_ms":20735,"midi":42},{"start_ms":20735,"end_ms":21037,"midi":54},{"start_ms":21037,"end_ms":21107,"midi":49},{"start_ms":21107,"end_ms":21409,"midi":56},{"start_ms":21409,"end_ms":21455,"midi":49},{"start_ms":21455,"end_ms":21827,"midi":44},{"start_ms":21827,"end_ms":22036,"midi":51},{"start_ms":22036,"end_ms":22221,"midi":57},{"start_ms":22221,"end_ms":23452,"midi":51},{"start_ms":23452,"end_ms":23940,"midi":53},{"start_ms":23940,"end_ms":23986,"midi":53},{"start_ms":23986,"end_ms":24381,"midi":41},{"start_ms":24381,"end_ms":24636,"midi":44},{"start_ms":24636,"end_ms":24799,"midi":48},{"start_ms":24799,"end_ms":25217,"midi":49},{"start_ms":25217,"end_ms":26958,"midi":48},{"start_ms":26958,"end_ms":26982,"midi":48},{"start_ms":26982,"end_ms":27167,"midi":46},{"start_ms":27167,"end_ms":27841,"midi":42},{"start_ms":27841,"end_ms":28282,"midi":49},{"start_ms":28282,"end_ms":28375,"midi":44},{"start_ms":28375,"end_ms":28793,"midi":42},{"start_ms":28793,"end_ms":29280,"midi":69},{"start_ms":29280,"end_ms":29304,"midi":57},{"start_ms":29304,"end_ms":29513,"midi":49},{"start_ms":29513,"end_ms":30070,"midi":42},{"start_ms":30070,"end_ms":30163,"midi":49},{"start_ms":30186,"end_ms":30348,"midi":49},{"start_ms":30348,"end_ms":30859,"midi":52},{"start_ms":30859,"end_ms":31208,"midi":41},{"start_ms":31208,"end_ms":31393,"midi":49},{"start_ms":31393,"end_ms":31602,"midi":42},{"start_ms":31602,"end_ms":32136,"midi":49},{"start_ms":32136,"end_ms":32438,"midi":56},{"start_ms":32438,"end_ms":32485,"midi":50},{"start_ms":32485,"end_ms":33715,"midi":49},{"start_ms":33715,"end_ms":33808,"midi":47},{"start_ms":33808,"end_ms":33855,"midi":42},{"start_ms":33855,"end_ms":34133,"midi":39},{"start_ms":34133,"end_ms":34273,"midi":49},{"start_ms":34273,"end_ms":35109,"midi":51},{"start_ms":35109,"end_ms":35341,"midi":39},{"start_ms":35341,"end_ms":35457,"midi":41},{"start_ms":35457,"end_ms":36339,"midi":41},{"start_ms":36339,"end_ms":36688,"midi":40},{"start_ms":36688,"end_ms":36804,"midi":41},{"start_ms":36804,"end_ms":36966,"midi":61},{"start_ms":36966,"end_ms":36989,"midi":60},{"start_ms":36989,"end_ms":37013,"midi":57},{"start_ms":37013,"end_ms":37268,"midi":56},{"start_ms":37268,"end_ms":37663,"midi":46},{"start_ms":37663,"end_ms":37686,"midi":47},{"start_ms":37686,"end_ms":38104,"midi":53},{"start_ms":38104,"end_ms":38452,"midi":49},{"start_ms":38452,"end_ms":38522,"midi":48},{"start_ms":38522,"end_ms":38592,"midi":48},{"start_ms":38592,"end_ms":38847,"midi":41},{"start_ms":38847,"end_ms":38917,"midi":48},{"start_ms":38917,"end_ms":39056,"midi":48},{"start_ms":39056,"end_ms":39102,"midi":51},{"start_ms":39102,"end_ms":39242,"midi":48},{"start_ms":39242,"end_ms":39590,"midi":47},{"start_ms":39590,"end_ms":40194,"midi":48},{"start_ms":40194,"end_ms":40449,"midi":47},{"start_ms":40449,"end_ms":40705,"midi":44},{"start_ms":40705,"end_ms":40728,"midi":68},{"start_ms":40728,"end_ms":40751,"midi":69},{"start_ms":40751,"end_ms":40774,"midi":76},{"start_ms":40774,"end_ms":40821,"midi":77},{"start_ms":40821,"end_ms":40867,"midi":78},{"start_ms":40867,"end_ms":40914,"midi":80},{"start_ms":40914,"end_ms":40983,"midi":80},{"start_ms":40983,"end_ms":41076,"midi":83},{"start_ms":41076,"end_ms":41239,"midi":83},{"start_ms":41239,"end_ms":41610,"midi":83},{"start_ms":41610,"end_ms":41773,"midi":83},{"start_ms":41773,"end_ms":42400,"midi":83},{"start_ms":42400,"end_ms":42841,"midi":83},{"start_ms":42841,"end_ms":42887,"midi":77},{"start_ms":42887,"end_ms":42910,"midi":78},{"start_ms":42910,"end_ms":43236,"midi":83},{"start_ms":43236,"end_ms":43259,"midi":67},{"start_ms":43259,"end_ms":43491,"midi":48},{"start_ms":43491,"end_ms":43537,"midi":56},{"start_ms":43537,"end_ms":43561,"midi":58},{"start_ms":43561,"end_ms":43654,"midi":60},{"start_ms":43654,"end_ms":43793,"midi":81},{"start_ms":43793,"end_ms":43955,"midi":56},{"start_ms":43955,"end_ms":44095,"midi":48},{"start_ms":44095,"end_ms":44559,"midi":46},{"start_ms":44559,"end_ms":44698,"midi":41},{"start_ms":44698,"end_ms":44907,"midi":53},{"start_ms":44907,"end_ms":45093,"midi":41},{"start_ms":45093,"end_ms":45465,"midi":60},{"start_ms":45465,"end_ms":45720,"midi":54},{"start_ms":45720,"end_ms":45790,"midi":58},{"start_ms":45790,"end_ms":45859,"midi":44},{"start_ms":45859,"end_ms":46092,"midi":49},{"start_ms":46092,"end_ms":46277,"midi":48},{"start_ms":46277,"end_ms":46440,"midi":49},{"start_ms":46440,"end_ms":46742,"midi":48},{"start_ms":46742,"end_ms":46765,"midi":49},{"start_ms":46765,"end_ms":47183,"midi":58},{"start_ms":47183,"end_ms":47438,"midi":46},{"start_ms":47438,"end_ms":47508,"midi":61},{"start_ms":47508,"end_ms":47578,"midi":46},{"start_ms":47578,"end_ms":47601,"midi":42},{"start_ms":47601,"end_ms":47833,"midi":41},{"start_ms":47833,"end_ms":47972,"midi":42},{"start_ms":47972,"end_ms":49041,"midi":83},{"start_ms":49041,"end_ms":49064,"midi":46},{"start_ms":49064,"end_ms":49180,"midi":42},{"start_ms":49180,"end_ms":49714,"midi":44},{"start_ms":49714,"end_ms":49876,"midi":40},{"start_ms":49876,"end_ms":49923,"midi":39},{"start_ms":49923,"end_ms":50852,"midi":44},{"start_ms":50852,"end_ms":50945,"midi":48},{"start_ms":50945,"end_ms":50991,"midi":48},{"start_ms":50991,"end_ms":51014,"midi":44},{"start_ms":51014,"end_ms":51223,"midi":37},{"start_ms":51223,"end_ms":51525,"midi":49},{"start_ms":51525,"end_ms":51572,"midi":37},{"start_ms":51572,"end_ms":51734,"midi":49},{"start_ms":51734,"end_ms":51757,"midi":50},{"start_ms":51757,"end_ms":52036,"midi":51},{"start_ms":52036,"end_ms":52593,"midi":44},{"start_ms":52593,"end_ms":53568,"midi":37},{"start_ms":53568,"end_ms":53708,"midi":44},{"start_ms":53708,"end_ms":53870,"midi":37},{"start_ms":53870,"end_ms":54451,"midi":49},{"start_ms":54451,"end_ms":54776,"midi":83},{"start_ms":54776,"end_ms":54938,"midi":83},{"start_ms":54938,"end_ms":55449,"midi":83},{"start_ms":55449,"end_ms":55681,"midi":83},{"start_ms":55681,"end_ms":55705,"midi":82},{"start_ms":55705,"end_ms":55844,"midi":77},{"start_ms":55844,"end_ms":56099,"midi":70},{"start_ms":56099,"end_ms":56517,"midi":83},{"start_ms":56517,"end_ms":56564,"midi":76},{"start_ms":56564,"end_ms":57005,"midi":72},{"start_ms":57005,"end_ms":57028,"midi":62},{"start_ms":57028,"end_ms":57144,"midi":53},{"start_ms":57144,"end_ms":57168,"midi":52},{"start_ms":57168,"end_ms":57214,"midi":41},{"start_ms":57214,"end_ms":57260,"midi":51},{"start_ms":57260,"end_ms":57307,"midi":52},{"start_ms":57307,"end_ms":57818,"midi":53},{"start_ms":57818,"end_ms":58329,"midi":44},{"start_ms":58329,"end_ms":58375,"midi":45},{"start_ms":58375,"end_ms":58607,"midi":53},{"start_ms":58607,"end_ms":58793,"midi":45},{"start_ms":58793,"end_ms":58979,"midi":44},{"start_ms":58979,"end_ms":59048,"midi":45},{"start_ms":59048,"end_ms":59629,"midi":46},{"start_ms":59629,"end_ms":59652,"midi":43},{"start_ms":59652,"end_ms":59815,"midi":42},{"start_ms":59815,"end_ms":59977,"midi":43},{"start_ms":59977,"end_ms":61347,"midi":42},{"start_ms":61347,"end_ms":61533,"midi":48},{"start_ms":61533,"end_ms":61765,"midi":49},{"start_ms":61765,"end_ms":61812,"midi":57},{"start_ms":61812,"end_ms":62090,"midi":49},{"start_ms":62090,"end_ms":62183,"midi":51},{"start_ms":62183,"end_ms":62485,"midi":49},{"start_ms":62485,"end_ms":62717,"midi":42},{"start_ms":62717,"end_ms":62833,"midi":56},{"start_ms":62833,"end_ms":62926,"midi":44},{"start_ms":62926,"end_ms":62973,"midi":44},{"start_ms":62973,"end_ms":63390,"midi":40},{"start_ms":63390,"end_ms":64691,"midi":41},{"start_ms":64691,"end_ms":65132,"midi":46},{"start_ms":65132,"end_ms":65457,"midi":53},{"start_ms":65457,"end_ms":65503,"midi":49},{"start_ms":65503,"end_ms":65550,"midi":49},{"start_ms":65550,"end_ms":65968,"midi":42},{"start_ms":65968,"end_ms":66130,"midi":60},{"start_ms":66130,"end_ms":66293,"midi":41},{"start_ms":66293,"end_ms":66409,"midi":60},{"start_ms":66409,"end_ms":66734,"midi":63},{"start_ms":66734,"end_ms":66757,"midi":62},{"start_ms":66757,"end_ms":66827,"midi":61},{"start_ms":66827,"end_ms":66897,"midi":59},{"start_ms":66897,"end_ms":67036,"midi":58},{"start_ms":67036,"end_ms":67222,"midi":59},{"start_ms":67222,"end_ms":67245,"midi":60},{"start_ms":67245,"end_ms":67384,"midi":61},{"start_ms":67384,"end_ms":67454,"midi":60},{"start_ms":67454,"end_ms":67477,"midi":59},{"start_ms":67477,"end_ms":67779,"midi":58},{"start_ms":67779,"end_ms":68081,"midi":46},{"start_ms":68081,"end_ms":68104,"midi":46},{"start_ms":68104,"end_ms":68336,"midi":83},{"start_ms":68336,"end_ms":68406,"midi":83},{"start_ms":68406,"end_ms":68476,"midi":83},{"start_ms":68476,"end_ms":68545,"midi":83},{"start_ms":68545,"end_ms":68661,"midi":83},{"start_ms":68661,"end_ms":68778,"midi":83},{"start_ms":68778,"end_ms":68894,"midi":83},{"start_ms":68894,"end_ms":69195,"midi":83},{"start_ms":69195,"end_ms":69335,"midi":83},{"start_ms":69335,"end_ms":69404,"midi":83},{"start_ms":69404,"end_ms":69497,"midi":83},{"start_ms":69497,"end_ms":69706,"midi":83},{"start_ms":69706,"end_ms":69962,"midi":83},{"start_ms":69962,"end_ms":70333,"midi":83},{"start_ms":70333,"end_ms":70612,"midi":83},{"start_ms":70612,"end_ms":70682,"midi":83},{"start_ms":70682,"end_ms":70891,"midi":44},{"start_ms":70891,"end_ms":71169,"midi":83},{"start_ms":71169,"end_ms":71216,"midi":44},{"start_ms":71216,"end_ms":71517,"midi":44},{"start_ms":71517,"end_ms":71541,"midi":46},{"start_ms":71541,"end_ms":71750,"midi":83},{"start_ms":71750,"end_ms":74536,"midi":46},{"start_ms":74536,"end_ms":74675,"midi":46},{"start_ms":74675,"end_ms":74954,"midi":46},{"start_ms":74954,"end_ms":74977,"midi":46},{"start_ms":74977,"end_ms":75070,"midi":83},{"start_ms":75070,"end_ms":75349,"midi":83},{"start_ms":75349,"end_ms":75511,"midi":83},{"start_ms":75511,"end_ms":75674,"midi":83},{"start_ms":75674,"end_ms":75743,"midi":83},{"start_ms":75743,"end_ms":75860,"midi":83},{"start_ms":75860,"end_ms":76672,"midi":83},{"start_ms":76672,"end_ms":77183,"midi":83},{"start_ms":77183,"end_ms":77555,"midi":83},{"start_ms":77555,"end_ms":78391,"midi":44},{"start_ms":78391,"end_ms":78414,"midi":45},{"start_ms":78414,"end_ms":78623,"midi":83},{"start_ms":78623,"end_ms":80132,"midi":46},{"start_ms":80132,"end_ms":80411,"midi":83},{"start_ms":80411,"end_ms":80945,"midi":46},{"start_ms":80945,"end_ms":80991,"midi":46},{"start_ms":80991,"end_ms":81014,"midi":45},{"start_ms":81014,"end_ms":81409,"midi":44},{"start_ms":81409,"end_ms":81734,"midi":44},{"start_ms":81734,"end_ms":81804,"midi":83},{"start_ms":81804,"end_ms":81966,"midi":83},{"start_ms":81966,"end_ms":82083,"midi":83},{"start_ms":82083,"end_ms":82222,"midi":83},{"start_ms":82222,"end_ms":82384,"midi":83},{"start_ms":82384,"end_ms":82709,"midi":83},{"start_ms":82709,"end_ms":82779,"midi":83},{"start_ms":82779,"end_ms":83545,"midi":83},{"start_ms":83545,"end_ms":83894,"midi":83},{"start_ms":83894,"end_ms":83987,"midi":44},{"start_ms":83987,"end_ms":84405,"midi":83},{"start_ms":84405,"end_ms":85240,"midi":44},{"start_ms":85240,"end_ms":85310,"midi":46},{"start_ms":85310,"end_ms":85473,"midi":83},{"start_ms":85473,"end_ms":87005,"midi":46},{"start_ms":87005,"end_ms":87191,"midi":83},{"start_ms":87191,"end_ms":88654,"midi":46},{"start_ms":88654,"end_ms":88700,"midi":47},{"start_ms":88700,"end_ms":88909,"midi":83},{"start_ms":88909,"end_ms":89118,"midi":83},{"start_ms":89118,"end_ms":89327,"midi":83},{"start_ms":89327,"end_ms":89397,"midi":83},{"start_ms":89397,"end_ms":89606,"midi":83},{"start_ms":89606,"end_ms":89768,"midi":83},{"start_ms":89768,"end_ms":89908,"midi":83},{"start_ms":89908,"end_ms":90047,"midi":83},{"start_ms":90047,"end_ms":91463,"midi":83},{"start_ms":91463,"end_ms":91487,"midi":41},{"start_ms":91487,"end_ms":91742,"midi":83},{"start_ms":91742,"end_ms":92090,"midi":41},{"start_ms":92090,"end_ms":92323,"midi":83},{"start_ms":92323,"end_ms":93855,"midi":46},{"start_ms":93855,"end_ms":94064,"midi":83},{"start_ms":94064,"end_ms":95550,"midi":46},{"start_ms":95550,"end_ms":95689,"midi":77},{"start_ms":95689,"end_ms":95782,"midi":66},{"start_ms":95782,"end_ms":95806,"midi":65},{"start_ms":95806,"end_ms":95968,"midi":46},{"start_ms":95968,"end_ms":96363,"midi":41},{"start_ms":96363,"end_ms":96688,"midi":77},{"start_ms":96688,"end_ms":97036,"midi":58},{"start_ms":97036,"end_ms":97199,"midi":46},{"start_ms":97199,"end_ms":98081,"midi":44},{"start_ms":98081,"end_ms":98220,"midi":77},{"start_ms":98220,"end_ms":98476,"midi":58},{"start_ms":98476,"end_ms":98824,"midi":65},{"start_ms":98824,"end_ms":98871,"midi":53},{"start_ms":98871,"end_ms":99381,"midi":46},{"start_ms":99381,"end_ms":99590,"midi":75},{"start_ms":99590,"end_ms":99939,"midi":76},{"start_ms":99939,"end_ms":100008,"midi":65},{"start_ms":100008,"end_ms":100194,"midi":46},{"start_ms":100194,"end_ms":100217,"midi":65},{"start_ms":100217,"end_ms":100937,"midi":66},{"start_ms":100937,"end_ms":101146,"midi":56},{"start_ms":101146,"end_ms":101216,"midi":75},{"start_ms":101216,"end_ms":101448,"midi":56},{"start_ms":101448,"end_ms":101494,"midi":61},{"start_ms":101494,"end_ms":101587,"midi":56},{"start_ms":101587,"end_ms":102377,"midi":44},{"start_ms":102377,"end_ms":102470,"midi":42},{"start_ms":102470,"end_ms":102516,"midi":46},{"start_ms":102516,"end_ms":102632,"midi":53},{"start_ms":102632,"end_ms":102841,"midi":65},{"start_ms":102841,"end_ms":102911,"midi":53},{"start_ms":102911,"end_ms":103236,"midi":41},{"start_ms":103236,"end_ms":103259,"midi":41},{"start_ms":103259,"end_ms":103561,"midi":77},{"start_ms":103561,"end_ms":104490,"midi":58},{"start_ms":104490,"end_ms":105070,"midi":44},{"start_ms":105070,"end_ms":105326,"midi":43},{"start_ms":105326,"end_ms":105628,"midi":53},{"start_ms":105628,"end_ms":106115,"midi":46},{"start_ms":106115,"end_ms":106208,"midi":56},{"start_ms":106208,"end_ms":106696,"midi":46},{"start_ms":106696,"end_ms":106835,"midi":45},{"start_ms":106835,"end_ms":107021,"midi":60},{"start_ms":107021,"end_ms":107067,"midi":54},{"start_ms":107067,"end_ms":107160,"midi":53},{"start_ms":107160,"end_ms":107508,"midi":46},{"start_ms":107508,"end_ms":108228,"midi":53},{"start_ms":108669,"end_ms":108925,"midi":53},{"start_ms":109203,"end_ms":109250,"midi":49},{"start_ms":109250,"end_ms":109273,"midi":49},{"start_ms":109273,"end_ms":109761,"midi":83},{"start_ms":109761,"end_ms":109784,"midi":42},{"start_ms":109784,"end_ms":109830,"midi":83},{"start_ms":109830,"end_ms":110782,"midi":42},{"start_ms":110782,"end_ms":110852,"midi":83},{"start_ms":110852,"end_ms":111084,"midi":83},{"start_ms":111084,"end_ms":111247,"midi":42},{"start_ms":111247,"end_ms":111293,"midi":46},{"start_ms":111293,"end_ms":111386,"midi":58},{"start_ms":111386,"end_ms":111409,"midi":58},{"start_ms":111409,"end_ms":111525,"midi":46},{"start_ms":111525,"end_ms":111851,"midi":83},{"start_ms":111851,"end_ms":112733,"midi":42},{"start_ms":112733,"end_ms":112872,"midi":83},{"start_ms":112872,"end_ms":114660,"midi":41},{"start_ms":114660,"end_ms":114823,"midi":44},{"start_ms":114823,"end_ms":114869,"midi":44},{"start_ms":114869,"end_ms":116100,"midi":41},{"start_ms":116100,"end_ms":116169,"midi":83},{"start_ms":116169,"end_ms":116587,"midi":83},{"start_ms":116587,"end_ms":116611,"midi":76},{"start_ms":116611,"end_ms":117632,"midi":42},{"start_ms":117632,"end_ms":117679,"midi":83},{"start_ms":117679,"end_ms":117818,"midi":83},{"start_ms":117818,"end_ms":117888,"midi":83},{"start_ms":117888,"end_ms":118073,"midi":42},{"start_ms":118073,"end_ms":118097,"midi":46},{"start_ms":118097,"end_ms":118259,"midi":58},{"start_ms":118259,"end_ms":118282,"midi":58},{"start_ms":118282,"end_ms":118538,"midi":83},{"start_ms":118538,"end_ms":119536,"midi":42},{"start_ms":119536,"end_ms":119745,"midi":83},{"start_ms":119745,"end_ms":120465,"midi":41},{"start_ms":120465,"end_ms":120535,"midi":44},{"start_ms":120535,"end_ms":120837,"midi":83},{"start_ms":120837,"end_ms":121371,"midi":48},{"start_ms":121371,"end_ms":121440,"midi":46},{"start_ms":121440,"end_ms":121533,"midi":60},{"start_ms":121533,"end_ms":121696,"midi":70},{"start_ms":121696,"end_ms":121858,"midi":42},{"start_ms":121858,"end_ms":121905,"midi":46},{"start_ms":121905,"end_ms":121951,"midi":46},{"start_ms":121951,"end_ms":121998,"midi":48},{"start_ms":121998,"end_ms":122021,"midi":49},{"start_ms":122021,"end_ms":122323,"midi":48},{"start_ms":122323,"end_ms":122532,"midi":47},{"start_ms":122532,"end_ms":122555,"midi":47},{"start_ms":122555,"end_ms":122578,"midi":46},{"start_ms":122578,"end_ms":122601,"midi":44},{"start_ms":122601,"end_ms":122996,"midi":41},{"start_ms":122996,"end_ms":123484,"midi":83},{"start_ms":123484,"end_ms":124482,"midi":42},{"start_ms":124482,"end_ms":124668,"midi":83},{"start_ms":124668,"end_ms":124738,"midi":83},{"start_ms":124738,"end_ms":124923,"midi":42},{"start_ms":124923,"end_ms":124947,"midi":44},{"start_ms":124947,"end_ms":125109,"midi":46},{"start_ms":125109,"end_ms":125156,"midi":46},{"start_ms":125156,"end_ms":126409,"midi":42},{"start_ms":126409,"end_ms":126595,"midi":83},{"start_ms":126595,"end_ms":128360,"midi":41},{"start_ms":128360,"end_ms":128406,"midi":49},{"start_ms":128406,"end_ms":128499,"midi":54},{"start_ms":128499,"end_ms":128546,"midi":49},{"start_ms":128546,"end_ms":128662,"midi":42},{"start_ms":128662,"end_ms":129173,"midi":41},{"start_ms":129173,"end_ms":129289,"midi":42},{"start_ms":129289,"end_ms":129753,"midi":41},{"start_ms":129753,"end_ms":129823,"midi":42},{"start_ms":129823,"end_ms":129846,"midi":42},{"start_ms":129846,"end_ms":130264,"midi":83},{"start_ms":130264,"end_ms":130450,"midi":83},{"start_ms":130450,"end_ms":131518,"midi":39},{"start_ms":131518,"end_ms":131541,"midi":40},{"start_ms":131541,"end_ms":133236,"midi":41},{"start_ms":133236,"end_ms":134745,"midi":83},{"start_ms":134745,"end_ms":134815,"midi":83},{"start_ms":134815,"end_ms":134978,"midi":41},{"start_ms":134978,"end_ms":135024,"midi":47},{"start_ms":135024,"end_ms":135628,"midi":48},{"start_ms":135628,"end_ms":135651,"midi":47},{"start_ms":135651,"end_ms":136301,"midi":46},{"start_ms":136301,"end_ms":136673,"midi":41},{"start_ms":136673,"end_ms":137114,"midi":83},{"start_ms":137114,"end_ms":138182,"midi":83},{"start_ms":138182,"end_ms":138391,"midi":42},{"start_ms":138391,"end_ms":140086,"midi":44},{"start_ms":140086,"end_ms":140109,"midi":44},{"start_ms":140109,"end_ms":140179,"midi":45},{"start_ms":140179,"end_ms":142292,"midi":46},{"start_ms":142292,"end_ms":142687,"midi":41},{"start_ms":142687,"end_ms":143523,"midi":83},{"start_ms":143523,"end_ms":144057,"midi":83},{"start_ms":144057,"end_ms":145241,"midi":42},{"start_ms":145241,"end_ms":145264,"midi":43},{"start_ms":145264,"end_ms":147006,"midi":44},{"start_ms":147006,"end_ms":148306,"midi":83},{"start_ms":148306,"end_ms":148631,"midi":44},{"start_ms":148631,"end_ms":148793,"midi":46},{"start_ms":148793,"end_ms":148840,"midi":48},{"start_ms":148840,"end_ms":149119,"midi":37},{"start_ms":149119,"end_ms":149908,"midi":49},{"start_ms":149908,"end_ms":150001,"midi":37},{"start_ms":150001,"end_ms":150372,"midi":49},{"start_ms":150372,"end_ms":150419,"midi":49},{"start_ms":150419,"end_ms":152044,"midi":83},{"start_ms":152044,"end_ms":152091,"midi":48},{"start_ms":152091,"end_ms":152114,"midi":48},{"start_ms":152114,"end_ms":152160,"midi":83},{"start_ms":152160,"end_ms":152184,"midi":48},{"start_ms":152184,"end_ms":152230,"midi":46},{"start_ms":152230,"end_ms":152253,"midi":83},{"start_ms":152253,"end_ms":153739,"midi":41},{"start_ms":153739,"end_ms":153786,"midi":44},{"start_ms":153786,"end_ms":153902,"midi":53},{"start_ms":153902,"end_ms":155481,"midi":46},{"start_ms":155481,"end_ms":155550,"midi":45},{"start_ms":155550,"end_ms":155597,"midi":44},{"start_ms":155597,"end_ms":155713,"midi":43},{"start_ms":155713,"end_ms":155829,"midi":42},{"start_ms":155829,"end_ms":156363,"midi":43},{"start_ms":156363,"end_ms":156502,"midi":42},{"start_ms":156502,"end_ms":157246,"midi":43},{"start_ms":157246,"end_ms":157524,"midi":83},{"start_ms":157524,"end_ms":158964,"midi":39},{"start_ms":158964,"end_ms":159080,"midi":40},{"start_ms":159080,"end_ms":160682,"midi":41},{"start_ms":160682,"end_ms":160705,"midi":45},{"start_ms":160705,"end_ms":160752,"midi":46},{"start_ms":160752,"end_ms":165001,"midi":83},{"start_ms":165001,"end_ms":165883,"midi":82},{"start_ms":165883,"end_ms":166092,"midi":83},{"start_ms":166092,"end_ms":166116,"midi":82},{"start_ms":166116,"end_ms":166348,"midi":44},{"start_ms":166348,"end_ms":166510,"midi":82},{"start_ms":166510,"end_ms":166650,"midi":83},{"start_ms":166650,"end_ms":167532,"midi":44},{"start_ms":167532,"end_ms":167578,"midi":46},{"start_ms":167578,"end_ms":167718,"midi":83},{"start_ms":167718,"end_ms":170945,"midi":46},{"start_ms":170945,"end_ms":170969,"midi":46},{"start_ms":170969,"end_ms":171851,"midi":83},{"start_ms":171851,"end_ms":172013,"midi":82},{"start_ms":172013,"end_ms":172060,"midi":83},{"start_ms":172060,"end_ms":172130,"midi":82},{"start_ms":172130,"end_ms":173128,"midi":83},{"start_ms":173128,"end_ms":173546,"midi":82},{"start_ms":173546,"end_ms":174405,"midi":44},{"start_ms":174405,"end_ms":174637,"midi":83},{"start_ms":174637,"end_ms":175148,"midi":46},{"start_ms":175148,"end_ms":175218,"midi":45},{"start_ms":175218,"end_ms":176100,"midi":46},{"start_ms":176100,"end_ms":176379,"midi":83},{"start_ms":176379,"end_ms":177029,"midi":46},{"start_ms":177029,"end_ms":177052,"midi":45},{"start_ms":177052,"end_ms":177400,"midi":44},{"start_ms":177400,"end_ms":177424,"midi":45},{"start_ms":177424,"end_ms":179397,"midi":83},{"start_ms":179397,"end_ms":179513,"midi":82},{"start_ms":179513,"end_ms":180373,"midi":83},{"start_ms":180373,"end_ms":181255,"midi":44},{"start_ms":181255,"end_ms":181464,"midi":83},{"start_ms":181464,"end_ms":182973,"midi":46},{"start_ms":182973,"end_ms":183252,"midi":83},{"start_ms":183252,"end_ms":184088,"midi":46},{"start_ms":184088,"end_ms":184111,"midi":47},{"start_ms":184134,"end_ms":184157,"midi":83},{"start_ms":184250,"end_ms":184599,"midi":83},{"start_ms":184668,"end_ms":184947,"midi":83},{"start_ms":184947,"end_ms":185109,"midi":82},{"start_ms":185109,"end_ms":185667,"midi":83},{"start_ms":185690,"end_ms":186270,"midi":83},{"start_ms":186294,"end_ms":186317,"midi":39}],"audio":"media/song.mp3","audioData":null};
+</script>
+<script>
+(function () {
+// THE 簡譜 (JIANPU) READER.
+//
+// A numbered score is read into notes that carry their own timing: the
+// notation already says how long each note lasts, so the score and the
+// clock come from the same place and cannot disagree.
+//
+// The notation, in the plain text this reader takes:
+//
+//   1=C 4/4 ♩=96          the key, the metre and the tempo (one per line)
+//   3 5 6' 1' - | 2' 3'   the music
+//
+//   0        a rest
+//   1..7     the scale degree; 1 is the tonic of the key
+//   '  ,     one octave up / one octave down (after the digit)
+//   _        a beam: one underline is an eighth, two a sixteenth
+//   .        a dot: the note is one half longer (two dots: a quarter longer)
+//   -        the note is held on for one more beat of the metre
+//   ~        tied: the note is held for its own length again
+//   |        the barline
+//
+// Every length is counted in QUARTER notes, so a 6/8 bar is three
+// eighths long and the tempo is always "quarters per minute".
+
+// THE MAJOR SCALE, in semitones from the tonic.
+const MAJOR = [0, 2, 4, 5, 7, 9, 11];
+// THE LETTERS, and the pitch each one names in octave 4.
+const LETTERS = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+// The accidentals a key line may carry.
+const ACCIDENTAL = { '': 0, '#': 1, 'b': -1 };
+
+/**
+ * Read a numbered score.
+ *
+ * @param {string} text the score
+ * @returns {object} {key, meter, bpm, beatsPerBar, notes, bars, warnings}
+ */
+function parseJianpu(text) {
+  const src = String(text || '').replace(/\r\n?/g, '\n');
+  const lines = src.split('\n');
+
+  let key = { tonic: 'C', accidental: '', mode: 'major' };
+  let meter = { num: 4, den: 4 };
+  let bpm = 96;
+  const warnings = [];
+
+  // --- the header lines -----------------------------------------------------
+  const body = [];
+  for (const raw of lines) {
+    // A COMMENT IS A WHOLE LINE, OR COMES AFTER A SPACE. The "#" on
+    // its own is the sharp sign, and it must not be taken for a
+    // comment: "1=F#" is a key, not a comment.
+    let line = raw.trim();
+    if (line.startsWith('#')) continue;
+    line = line.replace(/\s+#.*$/, '').trim();
+    if (!line) continue;
+
+    // THE KEY: "1=C", "1=#F", "1=F#" (the accidental is written on
+    // either side of the letter in real scores), "6=A minor".
+    const keyMatch = /^\s*[1-7]\s*=\s*([#b]?)\s*([A-Ga-g])\s*([#b]?)\s*(minor|major|min|maj)?/i.exec(line);
+    // THE METRE: "4/4".
+    const meterMatch = /(\d{1,2})\s*\/\s*(\d{1,2})/.exec(line);
+    // THE TEMPO: "♩=96", "=96", "BPM 96", "tempo=96".
+    const tempoMatch = /(?:♩\s*=\s*|=\s*|bpm\s*[:=]?\s*|tempo\s*[:=]?\s*)(\d{2,3})(?!\d)/i.exec(line);
+
+    let isHeader = false;
+    if (keyMatch) {
+      key = {
+        tonic: keyMatch[2].toUpperCase(),
+        accidental: keyMatch[1] || keyMatch[3] || '',
+        mode: (keyMatch[4] || 'major').toLowerCase().startsWith('min') ? 'minor' : 'major',
+      };
+      isHeader = true;
+    }
+    // The metre and the tempo are read on their own, so a header line
+    // that carries all three ("1=F# 4/4 ♩=120") is read whole.
+    if (meterMatch) {
+      meter = { num: Number(meterMatch[1]), den: Number(meterMatch[2]) };
+      isHeader = true;
+    }
+    if (tempoMatch) {
+      bpm = Number(tempoMatch[1]);
+      isHeader = true;
+    }
+    if (isHeader) continue;
+    body.push(line);
+  }
+
+  // The tonic's pitch in octave 4 (middle C = 60).
+  const tonicMidi = 60 + LETTERS[key.tonic] + ACCIDENTAL[key.accidental];
+  // A minor is the relative minor: its tonic is the sixth degree.
+  const scaleRoot = key.mode === 'minor' ? tonicMidi - 9 : tonicMidi;
+  const scale = key.mode === 'minor'
+    ? [0, 2, 3, 5, 7, 8, 10]
+    : MAJOR;
+
+  const beatUnit = 4 / meter.den;        // one metronome beat, in quarters
+  const barLength = meter.num * beatUnit;
+
+  // --- the music ------------------------------------------------------------
+  const notes = [];
+  const bars = [];
+  let beat = 0;                          // the position, in quarters
+  let barStart = 0;
+  let barIndex = 0;
+
+  const pushBar = () => {
+    bars.push({ index: barIndex, startBeat: barStart, endBeat: beat, notes: [] });
+    barIndex += 1;
+    barStart = beat;
+  };
+
+  for (const line of body) {
+    // The tokens: a note is a digit with its marks, and the marks may
+    // sit before the next digit.
+    const tokens = line.match(/[0-7](?:[',˙ʻ•]*)(?:_*)(?:\.*)|[-~]|./g) || [];
+    let i = 0;
+    while (i < tokens.length) {
+      const tok = tokens[i];
+      i += 1;
+      if (tok === '|') {
+        pushBar();
+        continue;
+      }
+      if (tok === ' ' || tok === '\t') continue;
+      if (/[0-7]/.test(tok[0])) {
+        // --- the note -------------------------------------------------------
+        const degree = Number(tok[0]);
+        const marks = tok.slice(1);
+        let octave = 0;
+        let beams = 0;
+        let dots = 0;
+        for (const ch of marks) {
+          if (ch === "'" || ch === '˙' || ch === 'ʻ') octave += 1;
+          else if (ch === ',' || ch === '•') octave -= 1;
+          else if (ch === '_') beams += 1;
+          else if (ch === '.') dots += 1;
+        }
+        // The marks that follow the token (an underline written after a
+        // space, say) belong to this note as well. The space between
+        // them is skipped, so "5 -" and "5 - " are the same note.
+        while (i < tokens.length) {
+          const next = tokens[i];
+          if (next === ' ' || next === '\t') { i += 1; continue; }
+          if (next === '_') { beams += 1; i += 1; continue; }
+          if (next[0] === '.' && next.length === 1) { dots += 1; i += 1; continue; }
+          break;
+        }
+
+        let length = beatUnit / Math.pow(2, beams);
+        for (let d = 0; d < dots; d += 1) length *= 1.5;
+
+        // The dashes and the ties that follow. A dash holds the note
+        // for one more beat of the metre; a tie holds it for its own
+        // length again. The space between them is skipped, so "5 -"
+        // and "5  -" are the same note.
+        for (;;) {
+          if (i < tokens.length && (tokens[i] === ' ' || tokens[i] === '\t')) { i += 1; continue; }
+          if (i >= tokens.length) break;
+          const next = tokens[i];
+          if (next === '-') { length += beatUnit; i += 1; continue; }
+          if (next === '~') { length += beatUnit / Math.pow(2, beams); i += 1; continue; }
+          break;
+        }
+
+        // The pitch. A rest has no pitch.
+        let pitch = null;
+        if (degree !== 0) {
+          const semis = scale[degree - 1];
+          pitch = scaleRoot + semis + octave * 12;
+          // Keep it inside a sane octave range.
+          while (pitch < 48) pitch += 12;
+          while (pitch > 88) pitch -= 12;
+        }
+
+        // THE FIRST BAR EXISTS BEFORE THE FIRST NOTE. The notes before
+        // the first barline belong to bar one, and a bar that is only
+        // created when the barline arrives loses them.
+        if (!bars.length) pushBar();
+        const note = {
+          index: notes.length,
+          degree,
+          octave,
+          pitch,
+          beats: length,
+          startBeat: beat,
+          endBeat: beat + length,
+          bar: barIndex,
+          beams,
+          dots,
+          isRest: degree === 0,
+        };
+        notes.push(note);
+        if (bars.length) bars[bars.length - 1].notes.push(note.index);
+        beat += length;
+        continue;
+      }
+      // Anything else (a stray character) is ignored, but counted.
+      if (tok.trim()) warnings.push('ignored the character ' + JSON.stringify(tok) + ' in the score');
+    }
+  }
+  if (notes.length && bars.length) bars[bars.length - 1].endBeat = beat;
+  if (!bars.length) pushBar();
+  // A score that ends with a barline leaves an empty bar behind it:
+  // the barline closes the last bar, it does not open another one.
+  while (bars.length > 1 && bars[bars.length - 1].notes.length === 0) bars.pop();
+
+  // --- the clock ------------------------------------------------------------
+  // The tempo is in quarters per minute, and the positions are in
+  // quarters, so the conversion is exact.
+  const msPerQuarter = 60000 / (bpm || 96);
+  for (const n of notes) {
+    n.startMs = n.startBeat * msPerQuarter;
+    n.endMs = n.endBeat * msPerQuarter;
+  }
+  for (const b of bars) {
+    b.startMs = b.startBeat * msPerQuarter;
+    b.endMs = b.endBeat * msPerQuarter;
+  }
+
+  return {
+    key,
+    meter,
+    bpm,
+    beatUnit,
+    beatsPerBar: barLength,
+    msPerQuarter,
+    notes,
+    bars,
+    totalMs: beat * msPerQuarter,
+    warnings,
+  };
+}
+
+/**
+ * The score as the plain text the player reads back, so a score can be
+ * written by hand and checked against the file.
+ *
+ * @param {object} score a score from parseJianpu
+ * @returns {string} the score text
+ */
+function jianpuToText(score) {
+  const out = [];
+  out.push('1=' + score.key.tonic + (score.key.accidental || '') +
+    (score.key.mode === 'minor' ? ' minor' : '') + ' ' +
+    score.meter.num + '/' + score.meter.den + ' ♩=' + score.bpm);
+  for (const bar of score.bars) {
+    const parts = bar.notes.map((i) => {
+      const n = score.notes[i];
+      let s = String(n.degree);
+      s += "'".repeat(Math.max(0, n.octave));
+      s += ','.repeat(Math.max(0, -n.octave));
+      s += '_'.repeat(n.beams);
+      s += '.'.repeat(n.dots);
+      return s;
+    });
+    out.push(parts.join(' ') + ' |');
+  }
+  return out.join('\n');
+}
+
+// A SMALL MIDI READER.
+//
+// Enough of the Standard MIDI File format to know what is playing and
+// when: the tempo map, the metre, and every note with its start and its
+// length in milliseconds. That is what the player needs to colour the
+// score and to sing the tune when there is no recording to play.
+//
+// The format is simple: a header chunk, then a track chunk per track,
+// each event a variable-length delta followed by a status byte and its
+// data.
+
+/**
+ * Read a MIDI file.
+ *
+ * @param {ArrayBuffer} buffer the file
+ * @returns {object} {notes, tempo, meter, seconds, tracks}
+ */
+function parseMidi(buffer) {
+  const view = new DataView(buffer);
+  let pos = 0;
+
+  const str = (n) => {
+    let s = '';
+    for (let i = 0; i < n; i += 1) {
+      s += String.fromCharCode(view.getUint8(pos));
+      pos += 1;
+    }
+    return s;
+  };
+  const u32 = () => {
+    const v = view.getUint32(pos);
+    pos += 4;
+    return v;
+  };
+  const u16 = () => {
+    const v = view.getUint16(pos);
+    pos += 2;
+    return v;
+  };
+
+  const header = str(4);
+  if (header !== 'MThd') throw new Error('this is not a MIDI file');
+  const headerLen = u32();
+  const format = u16();
+  const trackCount = u16();
+  const division = u16();
+  pos += headerLen - 6;
+
+  // The ticks per quarter note. A negative division means SMPTE timing,
+  // which this reader does not handle: the notes would land on the
+  // wrong clock.
+  const ticksPerQuarter = division & 0x8000 ? null : division;
+
+  // The tempo map, as a list of {tick, usPerQuarter}.
+  const tempos = [{ tick: 0, usPerQuarter: 500000 }];
+  const meter = { num: 4, den: 4 };
+  const notes = [];
+  let trackNames = [];
+
+  const readVarLen = () => {
+    let value = 0;
+    for (let i = 0; i < 4; i += 1) {
+      const b = view.getUint8(pos);
+      pos += 1;
+      value = (value << 7) | (b & 0x7f);
+      if (!(b & 0x80)) break;
+    }
+    return value;
+  };
+
+  for (let t = 0; t < trackCount; t += 1) {
+    const chunk = str(4);
+    const len = u32();
+    const end = pos + len;
+    if (chunk !== 'MTrk') { pos = end; continue; }
+
+    let tick = 0;
+    let status = 0;
+    const open = new Map();   // note number -> the tick it started
+
+    while (pos < end) {
+      tick += readVarLen();
+      let byte = view.getUint8(pos);
+      if (byte & 0x80) { status = byte; pos += 1; }
+      // else: a running status, the status byte stays.
+
+      if (status === 0xff) {
+        const type = view.getUint8(pos); pos += 1;
+        const mlen = readVarLen();
+        const dataStart = pos;
+        if (type === 0x51 && mlen === 3) {
+          const us = (view.getUint8(dataStart) << 16) |
+            (view.getUint8(dataStart + 1) << 8) | view.getUint8(dataStart + 2);
+          tempos.push({ tick, usPerQuarter: us });
+        } else if (type === 0x58 && mlen >= 2) {
+          meter.num = view.getUint8(dataStart);
+          meter.den = Math.pow(2, view.getUint8(dataStart + 1));
+        } else if (type === 0x03 && mlen > 0) {
+          let name = '';
+          for (let i = 0; i < mlen; i += 1) name += String.fromCharCode(view.getUint8(dataStart + i));
+          trackNames.push(name);
+        }
+        pos = dataStart + mlen;
+        continue;
+      }
+      if (status === 0xf0 || status === 0xf7) {
+        const mlen = readVarLen();
+        pos += mlen;
+        continue;
+      }
+
+      const type = status & 0xf0;
+      const channel = status & 0x0f;
+      if (type === 0x90 || type === 0x80) {
+        const note = view.getUint8(pos); pos += 1;
+        const velocity = view.getUint8(pos); pos += 1;
+        if (type === 0x90 && velocity > 0) {
+          open.set(note + ':' + channel, tick);
+        } else {
+          const key = note + ':' + channel;
+          const start = open.get(key);
+          if (start !== undefined) {
+            open.delete(key);
+            if (ticksPerQuarter) {
+              notes.push({
+                midi: note,
+                channel,
+                velocity,
+                startTick: start,
+                endTick: tick,
+              });
+            }
+          }
+        }
+        continue;
+      }
+      if (type === 0xc0 || type === 0xd0) { pos += 1; continue; }
+      pos += 2;
+    }
+    pos = end;
+  }
+
+  // --- the tempo map --------------------------------------------------------
+  tempos.sort((a, b) => a.tick - b.tick);
+  const msPerTick = (tick) => {
+    let us = tempos[0].usPerQuarter;
+    for (const entry of tempos) {
+      if (entry.tick <= tick) us = entry.usPerQuarter;
+      else break;
+    }
+    const perQuarter = ticksPerQuarter || 480;
+    return (us / 1000) * (tick / perQuarter);
+  };
+
+  for (const n of notes) {
+    n.startMs = msPerTick(n.startTick);
+    n.endMs = msPerTick(n.endTick);
+    n.durationMs = Math.max(1, n.endMs - n.startMs);
+  }
+  notes.sort((a, b) => a.startMs - b.startMs);
+
+  const last = notes.length ? notes[notes.length - 1].endMs : 0;
+  // THE TEMPO AT THE START: the default of 500,000 microseconds a
+  // quarter is the reader's own starting point, and the file's own
+  // tempo replaces it at tick zero - so the tempo of the file is the
+  // LAST entry that has already begun.
+  const opening = tempos.filter((t) => t.tick <= 0).pop() || tempos[0];
+  return {
+    format,
+    ticksPerQuarter,
+    notes,
+    tempo: opening ? 60000000 / opening.usPerQuarter : 120,
+    tempos,
+    meter,
+    trackNames,
+    seconds: last / 1000,
+  };
+}
+
+/**
+ * The notes of the melody: the highest voice, which is the tune.
+ *
+ * @param {object} midi a file from parseMidi
+ * @returns {object[]} the notes of the tune
+ */
+function melodyOf(midi) {
+  if (!midi || !midi.notes.length) return [];
+  // Split the notes by channel and take the channel with the most
+  // notes; within it, the highest note of each moment.
+  const byChannel = new Map();
+  for (const n of midi.notes) {
+    if (!byChannel.has(n.channel)) byChannel.set(n.channel, []);
+    byChannel.get(n.channel).push(n);
+  }
+  let best = null;
+  for (const list of byChannel.values()) {
+    if (!best || list.length > best.length) best = list;
+  }
+  return best.slice().sort((a, b) => a.startMs - b.startMs);
+}
+
+// THE SINGER.
+//
+// When there is no recording, the score is still playable: the notes
+// are played by the browser's own audio, and the same clock drives the
+// colouring. The voice is a small electric piano: two oscillators, an
+// envelope, and a filter that opens and closes with the note.
+//
+// The clock is the AudioContext's clock, not the wall clock: the page's
+// animation frame and the sound then come from one time base, so the
+// colour cannot drift away from the note.
+
+const A4 = 440;
+
+/**
+ * The frequency of a MIDI note number.
+ *
+ * @param {number} midi the note number
+ * @returns {number} the frequency in Hz
+ */
+function frequencyOf(midi) {
+  return A4 * Math.pow(2, (midi - 69) / 12);
+}
+
+/**
+ * A player that sings a list of notes.
+ *
+ * @param {object} o
+ * @param {number} [o.gain] the volume
+ * @returns {object} the singer
+ */
+function createSinger({ gain = 0.22 } = {}) {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  const ctx = new Ctx();
+  const master = ctx.createGain();
+  master.gain.value = gain;
+  master.connect(ctx.destination);
+
+  let notes = [];
+  let startedAt = 0;      // the AudioContext time of position 0
+  let fromMs = 0;        // the position the song was started from
+  let playing = false;
+  let voice = [];
+
+  const stopAll = () => {
+    for (const v of voice) {
+      try { v.gain.gain.cancelScheduledValues(ctx.currentTime); v.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.01); v.stopAt(ctx.currentTime + 0.08); } catch (e) {}
+    }
+    voice = [];
+  };
+
+  const sing = (note, atCtxTime) => {
+    const dur = Math.max(0.08, (note.endMs - note.startMs) / 1000);
+    const freq = frequencyOf(note.pitch);
+    const g = ctx.createGain();
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(Math.min(9000, freq * 6), atCtxTime);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(220, freq * 1.6), atCtxTime + dur * 0.9);
+    filter.Q.value = 0.7;
+
+    const o1 = ctx.createOscillator();
+    o1.type = 'triangle';
+    o1.frequency.value = freq;
+    const o2 = ctx.createOscillator();
+    o2.type = 'sine';
+    o2.frequency.value = freq * 2;
+    const g2 = ctx.createGain();
+    g2.gain.value = 0.25;
+
+    g.gain.setValueAtTime(0.0001, atCtxTime);
+    g.gain.exponentialRampToValueAtTime(1, atCtxTime + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.55, atCtxTime + Math.min(0.25, dur * 0.5));
+    g.gain.exponentialRampToValueAtTime(0.0001, atCtxTime + dur);
+
+    o1.connect(g);
+    o2.connect(g2);
+    g2.connect(g);
+    g.connect(filter);
+    filter.connect(master);
+
+    o1.start(atCtxTime);
+    o2.start(atCtxTime);
+    o1.stop(atCtxTime + dur + 0.05);
+    o2.stop(atCtxTime + dur + 0.05);
+    voice.push({ gain: g, stopAt: atCtxTime + dur + 0.05 });
+  };
+
+  return {
+    context: ctx,
+    /** Load the notes to sing. */
+    load(list) {
+      notes = (list || []).filter((n) => n && n.pitch != null)
+        .map((n) => ({ pitch: n.pitch, startMs: n.startMs, endMs: n.endMs }));
+    },
+    /** Play from a position, in milliseconds. */
+    play(fromMs = 0) {
+      stopAll();
+      if (ctx.state === 'suspended') ctx.resume();
+      fromMs = Math.max(0, fromMs);
+      startedAt = ctx.currentTime;
+      this.fromMs = fromMs;
+      playing = true;
+      const base = ctx.currentTime - fromMs / 1000;
+      for (const n of notes) {
+        if (n.endMs <= fromMs) continue;
+        const at = base + n.startMs / 1000;
+        if (at < ctx.currentTime) continue;
+        sing(n, at);
+      }
+    },
+    /** Stop playing, and remember where we were. */
+    pause() {
+      if (!playing) return this.positionMs();
+      const at = this.positionMs();
+      stopAll();
+      playing = false;
+      return at;
+    },
+    /** The position, in milliseconds. */
+    get positionMs() {
+      if (!playing) return this.fromMs || 0;
+      return Math.max(0, (ctx.currentTime - startedAt) * 1000 + (this.fromMs || 0));
+    },
+    get isPlaying() { return playing; },
+    /** The total length of the notes, in milliseconds. */
+    get durationMs() {
+      return notes.length ? Math.max(...notes.map((n) => n.endMs)) : 0;
+    },
+  };
+}
+
+// THE KARAOKE PLAYER.
+//
+// The score is drawn from the 簡譜 (the numbered notation), and it is
+// coloured as the music plays: the note that is sounding is lit, the
+// notes already sung stay warm, and the notes still to come are dim.
+// The page scrolls to follow the music.
+//
+// WHERE THE TIMING COMES FROM, in order of preference:
+//   1. media/timing.json  - the exact milliseconds of each note, for a
+//      recording that does not follow the written tempo;
+//   2. the MIDI file       - the note on/off times of the recording;
+//   3. the 簡譜 itself     - the notation says how long each note is.
+//
+// The clock is the recording's own clock when there is a recording, and
+// the browser's audio clock when the score is being sung by the page
+// itself. One clock either way, so the colour cannot drift.
+
+
+
+
+
+const MEDIA = 'media/';
+// The usual names, tried first.
+const CANDIDATES = {
+  jianpu: ['jianpu.txt', 'score.txt', '简谱.txt', 'jianpu.jpu'],
+  audio: ['song.mp3', 'song.m4a', 'song.ogg', 'song.wav', 'song.mp4', 'song.mpeg',
+    'song.mpg', 'audio.mp3', 'audio.mpeg', 'music.mp3', 'recording.mp3'],
+  midi: ['song.mid', 'song.midi', 'music.mid', 'music.midi'],
+  timing: ['timing.json'],
+};
+// And any other name: the folder is read, and the first file of each
+// kind is taken. So a file called anything at all is found.
+const BY_EXTENSION = {
+  jianpu: ['.txt', '.jpu'],
+  audio: ['.mp3', '.mpeg', '.mpg', '.m4a', '.wav', '.ogg', '.oga', '.aac', '.flac', '.mp4'],
+  midi: ['.mid', '.midi'],
+  timing: [],
+  image: ['.png', '.jpg', '.jpeg', '.webp'],
+};
+
+const el = (id) => document.getElementById(id);
+const state = {
+  score: null,        // the parsed 簡譜
+  midi: null,         // the parsed MIDI
+  timingSource: '',
+  notes: [],          // the notes the player colours, in order
+  bars: [],
+  audio: null,
+  singer: null,
+  playing: false,
+  offsetMs: 0,        // the recording's offset from the score
+  tempoScale: 1,      // the recording's tempo against the written one
+  lastIndex: -1,
+  lastBar: -1,
+  durationMs: 0,
+};
+
+// ---------------------------------------------------------------------------
+// The media files. The manifest names them; without one the page looks
+// for the usual names, so dropping the files in is enough.
+// ---------------------------------------------------------------------------
+async function findMedia() {
+  // THE SINGLE FILE. When the page is built into one file, the score
+  // and the recording are given from outside, and nothing is fetched:
+  // that is what lets the page work when it is opened straight from
+  // the disk, with no server.
+  const given = window.KARAOKE_CONFIG;
+  if (given) return given;
+  try {
+    const res = await fetch(MEDIA + 'song.json', { cache: 'no-store' });
+    if (res.ok) {
+      const m = await res.json();
+      return {
+        title: m.title || '',
+        jianpu: m.jianpu || null,
+        audio: m.audio || null,
+        midi: m.midi || null,
+        timing: m.timing || null,
+        offsetMs: Number(m.offset_ms) || 0,
+        tempoScale: Number(m.tempo_scale) || 1,
+      };
+    }
+  } catch (e) { /* no manifest: fall through to the search */ }
+
+  const found = { title: '', jianpu: null, audio: null, midi: null, timing: null, image: null };
+
+  // The usual names.
+  for (const [kind, names] of Object.entries(CANDIDATES)) {
+    for (const name of names) {
+      const url = MEDIA + name;
+      try {
+        const head = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+        if (head.ok) { found[kind] = name; break; }
+      } catch (e) { /* keep looking */ }
+    }
+  }
+
+  // THE FOLDER ITSELF, for any other name. A static server can list a
+  // folder, and the first file of each kind is taken.
+  let listed = [];
+  try {
+    const res = await fetch(MEDIA, { cache: 'no-store' });
+    if (res.ok) {
+      const html = await res.text();
+      const names = [];
+      const re = /href="([^"?]+)"/g;
+      let m;
+      while ((m = re.exec(html))) {
+        const name = decodeURIComponent(m[1]);
+        if (name === '/' || name.endsWith('/')) continue;
+        names.push(name);
+      }
+      // The longest name first: the demo song is longer than a stray
+      // readme, and the score is the longest text file.
+      names.sort((a, b) => b.length - a.length);
+      listed = names;
+    }
+  } catch (e) { /* no listing: the usual names will do */ }
+
+  // THE SCORE IS SNIFFED, NOT GUESSED. A folder may hold a readme next
+  // to the score, so the text files are opened and the one that starts
+  // like a score ("1=C 4/4 tempo=96") is the score.
+  const looksLikeScore = async (name) => {
+    try {
+      const res = await fetch(MEDIA + name, { cache: 'no-store' });
+      if (!res.ok) return false;
+      const text = await res.text();
+      return /^\s*[1-7]\s*=/m.test(text) || /\|\s*\n/.test(text);
+    } catch (e) { return false; }
+  };
+  const pick = async (kind, taken) => {
+    if (found[kind]) return;
+    const exts = BY_EXTENSION[kind] || [];
+    const names = listed.filter((name) => !taken.has(name) &&
+      exts.some((e) => name.toLowerCase().endsWith(e)));
+    if (kind === 'jianpu') {
+      for (const name of names) {
+        if (await looksLikeScore(name)) { found[kind] = name; taken.add(name); return; }
+      }
+    }
+    if (names.length) {
+      found[kind] = names[0];
+      taken.add(names[0]);
+    }
+  };
+  const taken = new Set(Object.values(found).filter(Boolean));
+  for (const kind of ['jianpu', 'audio', 'midi', 'timing', 'image']) await pick(kind, taken);
+  // The timing file is JSON, not a score: it is named by its own name.
+  if (!found.timing) {
+    for (const name of listed) {
+      if (name.toLowerCase().endsWith('.json') && !name.toLowerCase().includes('song')) {
+        found.timing = name;
+        break;
+      }
+    }
+  }
+  return found;
+}
+
+// ---------------------------------------------------------------------------
+// The score and the timing.
+// ---------------------------------------------------------------------------
+async function loadScore(media) {
+  const problems = [];
+
+  // --- the 簡譜 ------------------------------------------------------------
+  let score = null;
+  if (media.jianpu) {
+    try {
+      const text = media.jianpuText != null
+        ? media.jianpuText
+        : await (await fetch(MEDIA + media.jianpu, { cache: 'no-store' })).text();
+      score = parseJianpu(text);
+      for (const w of score.warnings) problems.push(w);
+    } catch (e) {
+      problems.push('the 簡譜 could not be read: ' + e.message);
+    }
+  }
+
+  // --- the MIDI ------------------------------------------------------------
+  let midi = null;
+  if (media.midi) {
+    try {
+      const buf = await (await fetch(MEDIA + media.midi, { cache: 'no-store' })).arrayBuffer();
+      midi = parseMidi(buf);
+    } catch (e) {
+      problems.push('the MIDI could not be read: ' + e.message);
+    }
+  }
+
+  // --- the timing ----------------------------------------------------------
+  let notes = [];
+  let bars = [];
+  let timingSource = '';
+
+  if (score) {
+    notes = score.notes.map((n) => ({
+      index: n.index,
+      degree: n.degree,
+      octave: n.octave,
+      beams: n.beams,
+      dots: n.dots,
+      pitch: n.pitch,
+      startMs: n.startMs,
+      endMs: n.endMs,
+      bar: n.bar,
+    }));
+    bars = score.bars.map((b) => ({
+      index: b.index,
+      startMs: b.startMs,
+      endMs: b.endMs,
+      notes: b.notes.slice(),
+    }));
+    timingSource = 'the 簡譜 (♩=' + score.bpm + ')';
+  }
+
+  // The MIDI's own notes are the timing when the score and the MIDI
+  // describe the same tune: the note count is the check.
+  const melody = midi ? melodyOf(midi) : [];
+  if (melody.length && notes.length === melody.length) {
+    for (let i = 0; i < notes.length; i += 1) {
+      notes[i].startMs = melody[i].startMs;
+      notes[i].endMs = melody[i].endMs;
+      if (notes[i].pitch == null) notes[i].pitch = melody[i].midi;
+    }
+    timingSource = 'the MIDI file (the note on/off times)';
+  } else if (melody.length && !notes.length) {
+    notes = melody.map((n, i) => ({
+      index: i, degree: null, octave: null, beams: 0, dots: 0,
+      pitch: n.midi, startMs: n.startMs, endMs: n.endMs, bar: 0,
+    }));
+    timingSource = 'the MIDI file';
+  }
+
+  // --- the exact timing ----------------------------------------------------
+  if (media.timing || media.timingData) {
+    try {
+      const t = media.timingData != null
+        ? media.timingData
+        : await (await fetch(MEDIA + media.timing, { cache: 'no-store' })).json();
+      const list = Array.isArray(t) ? t : (t.notes || []);
+      if (list.length === notes.length) {
+        for (let i = 0; i < notes.length; i += 1) {
+          const row = list[i];
+          notes[i].startMs = Number(row.start_ms != null ? row.start_ms : row.startMs);
+          notes[i].endMs = Number(row.end_ms != null ? row.end_ms : row.endMs);
+        }
+        timingSource = 'timing.json (the exact note times)';
+      } else {
+        problems.push('timing.json has ' + list.length + ' notes but the score has ' + notes.length);
+      }
+    } catch (e) {
+      problems.push('timing.json could not be read: ' + e.message);
+    }
+  }
+
+  // The bars follow the notes, whatever the timing was.
+  if (!bars.length && notes.length) {
+    bars = [{ index: 0, startMs: notes[0].startMs, endMs: notes[notes.length - 1].endMs, notes: notes.map((n) => n.index) }];
+  }
+
+  state.score = score;
+  state.midi = midi;
+  state.notes = notes;
+  state.bars = bars;
+  state.timingSource = timingSource;
+  return problems;
+}
+
+// THE PAGE SINGS THE SCORE. The notes are played by the browser's own
+// audio, and the browser's audio clock is the clock the colouring
+// follows - so the score still moves even with no recording at all.
+function startSinger() {
+  if (state.singer) return;
+  const singer = createSinger();
+  singer.load(state.notes.filter((n) => n.pitch != null));
+  state.singer = singer;
+  state.durationMs = Math.max(state.durationMs, singer.durationMs);
+  if (state.recordingNote) state.recordingNote = state.recordingNote;
+}
+
+// ---------------------------------------------------------------------------
+// Drawing the score.
+// ---------------------------------------------------------------------------
+function drawScore() {
+  const scoreBox = el('score');
+  scoreBox.innerHTML = '';
+  const frag = document.createDocumentFragment();
+
+  for (const bar of state.bars) {
+    const barEl = document.createElement('div');
+    barEl.className = 'bar';
+    barEl.dataset.bar = String(bar.index);
+    const barNo = document.createElement('span');
+    barNo.className = 'bar-no';
+    barNo.textContent = String(bar.index + 1);
+    barEl.appendChild(barNo);
+    for (const idx of bar.notes) {
+      const n = state.notes[idx];
+      if (!n) continue;
+      const span = document.createElement('span');
+      span.className = 'note'
+        + (n.isRest || n.degree === 0 ? ' rest' : '')
+        + (n.beams ? ' beam' + Math.min(3, n.beams) : '');
+      span.dataset.index = String(n.index);
+      span.dataset.start = String(n.startMs);
+      span.dataset.end = String(n.endMs);
+      span.innerHTML =
+        '<span class="digits">' + (n.degree === null ? '•' : n.degree) + '</span>' +
+        '<span class="octave up">' + "˙".repeat(Math.max(0, n.octave)) + '</span>' +
+        '<span class="octave down">' + "·".repeat(Math.max(0, -n.octave)) + '</span>';
+      span.title = n.pitch != null ? 'MIDI ' + n.pitch : '';
+      barEl.appendChild(span);
+    }
+    frag.appendChild(barEl);
+  }
+  scoreBox.appendChild(frag);
+  state.noteEls = Array.from(scoreBox.querySelectorAll('.note'));
+}
+
+// ---------------------------------------------------------------------------
+// The clock.
+// ---------------------------------------------------------------------------
+function positionMs() {
+  if (state.audio) {
+    return Math.max(0, state.audio.currentTime * 1000 + state.offsetMs);
+  }
+  if (state.singer) return state.singer.positionMs;
+  return 0;
+}
+
+function indexAt(ms) {
+  const notes = state.notes;
+  let lo = 0, hi = notes.length - 1, best = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (notes[mid].startMs <= ms) { best = mid; lo = mid + 1; }
+    else hi = mid - 1;
+  }
+  if (best >= 0 && ms > notes[best].endMs + 400) return -1;  // a rest between the notes
+  return best;
+}
+
+// ---------------------------------------------------------------------------
+// The paint: the colour of every note, and the scroll.
+// ---------------------------------------------------------------------------
+function paint() {
+  const ms = positionMs();
+  const idx = indexAt(ms);
+
+  if (idx !== state.lastIndex) {
+    // The notes that changed: the one before, the ones between, the one
+    // now.
+    const from = Math.min(idx, state.lastIndex);
+    const to = Math.max(idx, state.lastIndex);
+    if (from >= 0) {
+      for (let i = from; i <= to; i += 1) {
+        const e = state.noteEls[i];
+        if (!e) continue;
+        e.classList.toggle('sung', i < idx);
+        e.classList.toggle('now', i === idx);
+      }
+    }
+    state.lastIndex = idx;
+  }
+
+  // The bar that is playing, and the scroll that follows it.
+  let bar = -1;
+  for (const b of state.bars) {
+    if (ms >= b.startMs - 50 && ms < b.endMs + 50) { bar = b.index; break; }
+  }
+  if (bar >= 0 && bar !== state.lastBar) {
+    const box = el('score');
+    const barEl = box.querySelector('.bar[data-bar="' + bar + '"]');
+    if (barEl) {
+      const target = barEl.offsetTop - box.clientHeight / 2 + barEl.clientHeight / 2;
+      box.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+      for (const e of box.querySelectorAll('.bar')) {
+        e.classList.toggle('playing', Number(e.dataset.bar) === bar);
+      }
+    }
+    state.lastBar = bar;
+  }
+
+  // The bar at the bottom of the page.
+  const total = state.durationMs || 1;
+  el('progressFill').style.width = Math.min(100, (ms / total) * 100) + '%';
+  el('clock').textContent = fmt(ms) + ' / ' + fmt(total);
+  el('nowPlaying').textContent = idx >= 0 && state.notes[idx]
+    ? ('now: ' + (state.notes[idx].degree === null ? 'note' : state.notes[idx].degree) +
+       (state.notes[idx].pitch != null ? '  (MIDI ' + state.notes[idx].pitch + ')' : ''))
+    : '';
+
+  requestAnimationFrame(paint);
+}
+
+function fmt(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(s / 60);
+  return String(m).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+}
+
+// ---------------------------------------------------------------------------
+// The controls.
+// ---------------------------------------------------------------------------
+async function play() {
+  if (state.audio) {
+    try {
+      await state.audio.play();
+      state.playing = true;
+    } catch (e) {
+      // The browser refused: sing the score instead of doing nothing.
+      state.audio = null;
+      startSinger();
+      state.singer.play(positionMs());
+      state.playing = true;
+      state.recordingNote = 'the browser would not start the recording, so the page is singing the score instead';
+      el('meta').textContent = el('meta').textContent + '  ·  ' + state.recordingNote;
+    }
+  } else if (state.singer) {
+    state.singer.play(positionMs());
+    state.playing = true;
+  }
+  el('btnPlay').textContent = '❚❚';
+}
+
+function pause() {
+  if (state.audio) state.audio.pause();
+  else if (state.singer) state.singer.pause();
+  state.playing = false;
+  el('btnPlay').textContent = '▶';
+}
+
+function seek(ms) {
+  const at = Math.max(0, Math.min(state.durationMs, ms));
+  if (state.audio) state.audio.currentTime = Math.max(0, (at - state.offsetMs) / 1000);
+  else if (state.singer) {
+    const wasPlaying = state.singer.isPlaying;
+    state.singer.play(at);
+    if (!wasPlaying) state.singer.pause();
+  }
+  state.lastIndex = -1;
+  state.lastBar = -1;
+}
+
+async function boot() {
+  const media = await findMedia();
+  state.offsetMs = media.offsetMs || 0;
+  state.tempoScale = media.tempoScale || 1;
+
+  const problems = await loadScore(media);
+  state.recordingNote = '';
+  if (!state.notes.length) {
+    el('status').innerHTML =
+      '<strong>No score yet.</strong> Drop the files into <code>media/</code>:<br>' +
+      '<ul>' +
+      '<li><code>jianpu.txt</code> — the numbered score (e.g. <code>1=C 4/4 ♩=96</code> then the notes)</li>' +
+      '<li><code>song.mp3</code> — the recording (optional)</li>' +
+      '<li><code>song.mid</code> — the MIDI (optional; it also gives the timing)</li>' +
+      '<li><code>timing.json</code> — the exact note times (optional)</li>' +
+      '</ul>' +
+      (problems.length ? '<p class="warn">' + problems.join('<br>') + '</p>' : '');
+    return;
+  }
+
+  drawScore();
+  state.durationMs = Math.max(
+    state.notes.length ? state.notes[state.notes.length - 1].endMs : 0,
+    state.audio ? 0 : 0,
+  );
+
+  // --- the recording -------------------------------------------------------
+  // A browser without the MP3 codec cannot play the recording, and a
+  // recording that cannot play would leave the score frozen. So the
+  // page checks first: if it cannot play the file, it sings the score
+  // itself, from the MIDI or the notation, and says so.
+  let recording = null;
+  let recordingNote = '';
+  if (media.audio) {
+    const source = media.audioData ? media.audioData : MEDIA + media.audio;
+    const probe = document.createElement('audio');
+    const playable = media.audioData ? 'maybe'
+      : (probe.canPlayType('audio/mpeg') || probe.canPlayType('audio/mp4') ||
+        (media.audio.endsWith('.wav') ? 'maybe' : '') || (media.audio.endsWith('.ogg') ? 'maybe' : ''));
+    if (!playable) {
+      recordingNote = 'this browser cannot play ' + media.audio + ' (no MP3 decoder), so the page is singing the score instead';
+    } else {
+      recording = new Audio(source);
+      recording.preload = 'auto';
+      recording.addEventListener('loadedmetadata', () => {
+        const len = recording.duration * 1000;
+        if (len > state.durationMs) state.durationMs = len;
+      });
+      recording.addEventListener('ended', () => { state.playing = false; el('btnPlay').textContent = '▶'; });
+      recording.addEventListener('error', () => {
+        // The file is there but will not play: sing instead, rather
+        // than freeze the score.
+        recordingNote = media.audio + ' would not play, so the page is singing the score instead';
+        state.audio = null;
+        startSinger();
+      });
+      state.audio = recording;
+    }
+  }
+  if (!state.audio) startSinger();
+
+  el('title').textContent = media.title || '簡譜 karaoke';
+  el('meta').textContent = [
+    state.score ? ('1=' + state.score.key.tonic + (state.score.key.accidental || '') +
+      ' ' + state.score.meter.num + '/' + state.score.meter.den + ' ♩=' + state.score.bpm) : null,
+    state.notes.length + ' notes',
+    'timing: ' + state.timingSource,
+    state.audio ? ('audio: ' + media.audio) : 'no recording: the page sings the score',
+    state.recordingNote || null,
+  ].filter(Boolean).join('  ·  ');
+  if (problems.length) {
+    el('status').innerHTML = '<p class="warn">' + problems.join('<br>') + '</p>';
+  }
+
+  el('btnPlay').addEventListener('click', () => (state.playing ? pause() : play()));
+  el('btnBack').addEventListener('click', () => seek(positionMs() - 5000));
+  el('btnFwd').addEventListener('click', () => seek(positionMs() + 5000));
+  el('progress').addEventListener('click', (e) => {
+    const box = el('progress').getBoundingClientRect();
+    seek(((e.clientX - box.left) / box.width) * state.durationMs);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') { e.preventDefault(); state.playing ? pause() : play(); }
+    else if (e.code === 'ArrowRight') { e.preventDefault(); seek(positionMs() + 5000); }
+    else if (e.code === 'ArrowLeft') { e.preventDefault(); seek(positionMs() - 5000); }
+  });
+  // Click a note to go to it.
+  el('score').addEventListener('click', (e) => {
+    const note = e.target.closest('.note');
+    if (!note) return;
+    seek(Number(note.dataset.start));
+  });
+
+  requestAnimationFrame(paint);
+}
+
+boot();
+
+})();
+</script>
+</body>
+</html>

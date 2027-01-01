@@ -67,8 +67,26 @@ test('the times follow the tempo', () => {
   assert.equal(s.notes[2].startMs, 1250);
 });
 
+test('the key is read whichever side the sharp sign is on', () => {
+  const sharp = parseJianpu('1=F# 4/4 ♩=120\n1 1 5 |');
+  assert.equal(sharp.key.tonic, 'F');
+  assert.equal(sharp.key.accidental, '#');
+  assert.equal(sharp.bpm, 120);
+  const flat = parseJianpu('1=#F 4/4 ♩=72\n1 1 5 |');
+  assert.equal(flat.key.tonic, 'F');
+  assert.equal(flat.key.accidental, '#');
+  assert.equal(flat.bpm, 72);
+});
+
+test('a comment is not taken for a sharp sign', () => {
+  const s = parseJianpu('# a note about the tune\n1=C 4/4 ♩=96\n1 1 5 |');
+  assert.equal(s.key.tonic, 'C');
+  assert.equal(s.bpm, 96);
+  assert.equal(s.notes.length, 3);
+});
+
 test('the MIDI reader gives the notes and the tempo of the file', () => {
-  const buf = fs.readFileSync(path.join(ROOT, 'media', 'song.mid'));
+  const buf = fs.readFileSync(path.join(ROOT, 'media', 'demo', 'song.mid'));
   const m = parseMidi(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length));
   assert.equal(m.tempo, 96);
   assert.equal(m.notes.length, 55);
@@ -78,8 +96,8 @@ test('the MIDI reader gives the notes and the tempo of the file', () => {
 });
 
 test('the written score and the MIDI agree about the tune', () => {
-  const score = parseJianpu(fs.readFileSync(path.join(ROOT, 'media', 'jianpu.txt'), 'utf8'));
-  const buf = fs.readFileSync(path.join(ROOT, 'media', 'song.mid'));
+  const score = parseJianpu(fs.readFileSync(path.join(ROOT, 'media', 'demo', 'jianpu.txt'), 'utf8'));
+  const buf = fs.readFileSync(path.join(ROOT, 'media', 'demo', 'song.mid'));
   const midi = parseMidi(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length));
   assert.equal(score.notes.length, midi.notes.length);
   for (let i = 0; i < score.notes.length; i += 1) {

@@ -12,6 +12,27 @@ machine that has the music on it.
 python3 -m http.server 8931      # then open http://127.0.0.1:8931/
 ```
 
+**Or take one file and open it from the disk.** `player.html` has the
+whole page inside it — the code, the score and the timing — so it needs
+no server and no network. Open it and it plays. (The page as it stands
+cannot be opened this way: a browser will not load a module, or a file,
+from a `file://` address, which is what the CORS error in the console
+was.)
+
+```
+node tools/build_player.mjs                    # writes player.html
+node tools/build_player.mjs --embed-audio      # and the recording inside it
+```
+
+## What is in `media/` now
+
+- `song.mp3` — the recording.
+- `jianpu.txt` — the numbered score of that recording, worked out from
+  the recording itself by `tools/analyse_audio.py`.
+- `timing.json` — the exact milliseconds of every one of the 579 notes.
+- `song.mid` — the same melody as a MIDI file.
+- `demo/` — the demo song (a public-domain tune) and its score.
+
 ## What goes in `media/`
 
 Drop the files in and the page finds them. Nothing else is needed.
@@ -108,7 +129,9 @@ styles.css          the look
 lib/jianpu.js       the 簡譜 reader: a numbered score becomes notes with timing
 lib/midi.js         a small MIDI reader: the notes and their times
 lib/synth.js        the voice, for when there is no recording
-tools/              the demo song, the MIDI converter and the recording analyser
+player.html         the whole page in one file: no server, no network
+tools/              the demo song, the MIDI converter, the recording analyser
+                    and the builder for the one-file page
 test/               the tests
 ```
 

@@ -303,8 +303,28 @@ def write_midi(path, notes, bpm):
     ticks = 480
     us = round(60000000 / bpm)
     events = [(0, b"\xff\x51\x03" + struct.pack(">I", us)[1:])]
+    # THE SAME PITCH MUST NOT BE ON TWICE AT ONCE. The beats are a
+    # grid, and two notes of the same pitch can land on the same beat;
+    # a note off that arrives while the next note of that pitch is on
+    # closes the wrong one, and the note is lost.
+    by_pitch = {}
+    for n in sorted(notes, key=lambda x: x["startTick"]):
+        by_pitch.setdefault(n["midi"], []).append(n)
+    for group in by_pitch.values():
+        for earlier, later in zip(group, group[1:]):
+            if earlier["endTick"] > later["startTick"]:
+                earlier["endTick"] = max(earlier["startTick"] + 1, later["startTick"])
+                earlier["lengthTick"] = earlier["endTick"] - earlier["startTick"]
+            # Two notes of the same pitch can even land on the same
+            # beat: the second one is moved on to the end of the
+            # first, so the pitch is never on twice at once.
+            if later["startTick"] < earlier["endTick"]:
+                later["startTick"] = earlier["endTick"]
+                later["lengthTick"] = max(1, later["endTick"] - later["startTick"])
     for n in notes:
-        length = max(1, int(round((n["end"] - n["start"]) * ticks / (60.0 / bpm))))
+        # The length on the grid, which is what the clamp above fixed.
+        length = max(1, int(n.get("lengthTick") or
+                            (n["endTick"] - n["startTick"])))
         events.append((n["startTick"], bytes([0x90, n["midi"], 0x64])))
         events.append((n["startTick"] + length, bytes([0x80, n["midi"], 0x00])))
     events.append((notes[-1]["endTick"] + 480, b"\xff\x2f\x00"))
@@ -383,6 +403,14 @@ def main():
     tonic_midi = 60 + ((tonic_pc - 60) % 12)
     print("  key %s, %s to the minute, the first beat at %.2f s" % (key_name, bpm, phase))
 
+    # TWO NOTES OF THE SAME PITCH MUST NOT OVERLAP, or the MIDI file
+    # loses one of them: a note off for a note that is still on closes
+    # the wrong one.
+    for i in range(len(notes) - 1):
+        nxt = notes[i + 1]
+        if notes[i]["end"] > nxt["start"]:
+            notes[i]["end"] = max(notes[i]["start"] + 0.02, nxt["start"])
+
     # THE GRID: every note is placed on the beat it belongs to, and
     # its length is counted in beats.
     for n in notes:
@@ -391,6 +419,7 @@ def main():
         n["beats"] = n["endBeat"] - n["startBeat"]
         n["startTick"] = int(n["startBeat"] * 480)
         n["endTick"] = int(n["endBeat"] * 480)
+        n["lengthTick"] = n["endTick"] - n["startTick"]
 
     midi_path = os.path.join(out_dir, name + ".mid")
     jianpu_path = os.path.join(out_dir, "jianpu.txt")

@@ -60,6 +60,12 @@ const state = {
 // for the usual names, so dropping the files in is enough.
 // ---------------------------------------------------------------------------
 async function findMedia() {
+  // THE SINGLE FILE. When the page is built into one file, the score
+  // and the recording are given from outside, and nothing is fetched:
+  // that is what lets the page work when it is opened straight from
+  // the disk, with no server.
+  const given = window.KARAOKE_CONFIG;
+  if (given) return given;
   try {
     const res = await fetch(MEDIA + 'song.json', { cache: 'no-store' });
     if (res.ok) {
@@ -161,7 +167,9 @@ async function loadScore(media) {
   let score = null;
   if (media.jianpu) {
     try {
-      const text = await (await fetch(MEDIA + media.jianpu, { cache: 'no-store' })).text();
+      const text = media.jianpuText != null
+        ? media.jianpuText
+        : await (await fetch(MEDIA + media.jianpu, { cache: 'no-store' })).text();
       score = parseJianpu(text);
       for (const w of score.warnings) problems.push(w);
     } catch (e) {
@@ -225,9 +233,11 @@ async function loadScore(media) {
   }
 
   // --- the exact timing ----------------------------------------------------
-  if (media.timing) {
+  if (media.timing || media.timingData) {
     try {
-      const t = await (await fetch(MEDIA + media.timing, { cache: 'no-store' })).json();
+      const t = media.timingData != null
+        ? media.timingData
+        : await (await fetch(MEDIA + media.timing, { cache: 'no-store' })).json();
       const list = Array.isArray(t) ? t : (t.notes || []);
       if (list.length === notes.length) {
         for (let i = 0; i < notes.length; i += 1) {
@@ -467,13 +477,15 @@ async function boot() {
   let recording = null;
   let recordingNote = '';
   if (media.audio) {
+    const source = media.audioData ? media.audioData : MEDIA + media.audio;
     const probe = document.createElement('audio');
-    const playable = probe.canPlayType('audio/mpeg') || probe.canPlayType('audio/mp4') ||
-      (media.audio.endsWith('.wav') ? 'maybe' : '') || (media.audio.endsWith('.ogg') ? 'maybe' : '');
+    const playable = media.audioData ? 'maybe'
+      : (probe.canPlayType('audio/mpeg') || probe.canPlayType('audio/mp4') ||
+        (media.audio.endsWith('.wav') ? 'maybe' : '') || (media.audio.endsWith('.ogg') ? 'maybe' : ''));
     if (!playable) {
       recordingNote = 'this browser cannot play ' + media.audio + ' (no MP3 decoder), so the page is singing the score instead';
     } else {
-      recording = new Audio(MEDIA + media.audio);
+      recording = new Audio(source);
       recording.preload = 'auto';
       recording.addEventListener('loadedmetadata', () => {
         const len = recording.duration * 1000;
