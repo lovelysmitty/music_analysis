@@ -29,13 +29,18 @@ node tools/build_player.mjs --embed-audio      # and the recording inside it
 - `song.mid` — **the music**: the official MIDI of 周深《大魚》(Big Fish),
   four instruments, ♩=135, 5:17. The page plays it and the score is
   coloured against it, so the colour and the sound cannot drift apart.
-- `jianpu.txt` — **the score**: the two handwritten 簡譜 pages, read by
-  eye into text (281 notes, 59 bars, `1=C 4/4`).
-- `timing.json` — the milliseconds at which each of those 281 notes is
-  sung, worked out against the MIDI (`tools/timing_from_midi.mjs` and
-  the alignment described below).
-- `score-page1.jpg`, `score-page2.jpg` — the two handwritten pages the
-  score was read from.
+- `jianpu.txt` — **the score**: the tune read out of that MIDI as
+  music — one voice out of the arrangement — and written in the same
+  notation the printed page uses (`1=C 4/4`, 516 notes, 75 bars).
+  `node tools/score_from_midi.mjs` writes it, and `media/theme.json`
+  holds the voice it read.
+- `timing.json` — the milliseconds at which each of those 516 notes is
+  sung, written by the same tool, straight from the MIDI.
+- `jianpu-handwritten.txt` — the two handwritten 簡譜 pages, read by eye
+  into text (281 notes). Kept as the reference: the first two lines
+  match the MIDI note for note, and the dense rows do not, so the MIDI
+  is what the page shows.
+- `score-page1.jpg`, `score-page2.jpg` — the two handwritten pages.
 - `recording.mp3` — the recording that came with the song, kept as a
   reference. The page does not play it: its length and its phrasing are
   not the song's, so the colours would drift.
@@ -64,13 +69,25 @@ bar lines), not the first one alphabetically.
 
 ### Where the score came from
 
-The score is the two handwritten 簡譜 pages of 周深《大魚》, read by eye
-into `media/jianpu.txt`. The official MIDI is the authority for when
-each note is sung: the score's own rhythm is the recording's (each beat
-of the score is two beats of the file), so every note was found at the
-moment it is sung. The score's first line matches the official MIDI
-note for note, and the score starts at 45.1 s, where the singing
-starts.
+The official MIDI is read as MUSIC, which is much easier than reading
+a recording: every note has its exact time, and the lines are in
+separate tracks.
+
+1. Which track sings the tune is found by testing each one against the
+   tune's own opening, in all twelve keys. Here it is the electric
+   piano, and the tune appears six times (45.1 s, 52.2 s, 59.3 s,
+   144.7 s, 151.8 s, 158.9 s).
+2. The tune's track also holds the piano's chords, so the notes are
+   walked through in time and the voice is followed: of the notes
+   sounding together, the one nearest the last note of the line is the
+   one being sung. 663 notes become a line of 582.
+3. That line is written out as a 簡譜 in the printed notation, with the
+   times of every note.
+
+The handwritten pages are the check on it: their first two lines (41
+notes) match the MIDI note for note, so the notation agrees with the
+printed page; the dense rows do not match, so the handwriting was read
+wrong there and the MIDI is what the page shows.
 
 ### The 簡譜 text
 
@@ -112,8 +129,7 @@ builds have no MP3 decoder — it falls back to singing and says so.
 python3 tools/make_demo.py                     # a demo song: 簡譜, MIDI and mp3
 python3 tools/midi_to_jianpu.py song.mid       # a MIDI turned into a 簡譜
 python3 tools/analyse_audio.py song.mpeg       # a recording turned into a 簡譜
-node tools/score_to_midi.mjs                   # the 簡譜 turned into a MIDI
-node tools/timing_from_midi.mjs                # the MIDI's note times
+node tools/score_from_midi.mjs                # the MIDI read as a 簡譜
 node tools/dump_midi.mjs media/song.mid        # what is in the file
 ```
 
