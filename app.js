@@ -20,11 +20,22 @@ import { parseMidi, melodyOf } from './lib/midi.js';
 import { createSinger } from './lib/synth.js';
 
 const MEDIA = 'media/';
+// The usual names, tried first.
 const CANDIDATES = {
   jianpu: ['jianpu.txt', 'score.txt', '简谱.txt', 'jianpu.jpu'],
-  audio: ['song.mp3', 'song.m4a', 'song.ogg', 'song.wav', 'song.mp4', 'audio.mp3', 'music.mp3', 'recording.mp3'],
+  audio: ['song.mp3', 'song.m4a', 'song.ogg', 'song.wav', 'song.mp4', 'song.mpeg',
+    'song.mpg', 'audio.mp3', 'audio.mpeg', 'music.mp3', 'recording.mp3'],
   midi: ['song.mid', 'song.midi', 'music.mid', 'music.midi'],
   timing: ['timing.json'],
+};
+// And any other name: the folder is read, and the first file of each
+// kind is taken. So a file called anything at all is found.
+const BY_EXTENSION = {
+  jianpu: ['.txt', '.jpu'],
+  audio: ['.mp3', '.mpeg', '.mpg', '.m4a', '.wav', '.ogg', '.oga', '.aac', '.flac', '.mp4'],
+  midi: ['.mid', '.midi'],
+  timing: [],
+  image: ['.png', '.jpg', '.jpeg', '.webp'],
 };
 
 const el = (id) => document.getElementById(id);
@@ -65,7 +76,9 @@ async function findMedia() {
     }
   } catch (e) { /* no manifest: fall through to the search */ }
 
-  const found = { title: '', jianpu: null, audio: null, midi: null, timing: null };
+  const found = { title: '', jianpu: null, audio: null, midi: null, timing: null, image: null };
+
+  // The usual names.
   for (const [kind, names] of Object.entries(CANDIDATES)) {
     for (const name of names) {
       const url = MEDIA + name;
@@ -73,6 +86,66 @@ async function findMedia() {
         const head = await fetch(url, { method: 'HEAD', cache: 'no-store' });
         if (head.ok) { found[kind] = name; break; }
       } catch (e) { /* keep looking */ }
+    }
+  }
+
+  // THE FOLDER ITSELF, for any other name. A static server can list a
+  // folder, and the first file of each kind is taken.
+  let listed = [];
+  try {
+    const res = await fetch(MEDIA, { cache: 'no-store' });
+    if (res.ok) {
+      const html = await res.text();
+      const names = [];
+      const re = /href="([^"?]+)"/g;
+      let m;
+      while ((m = re.exec(html))) {
+        const name = decodeURIComponent(m[1]);
+        if (name === '/' || name.endsWith('/')) continue;
+        names.push(name);
+      }
+      // The longest name first: the demo song is longer than a stray
+      // readme, and the score is the longest text file.
+      names.sort((a, b) => b.length - a.length);
+      listed = names;
+    }
+  } catch (e) { /* no listing: the usual names will do */ }
+
+  // THE SCORE IS SNIFFED, NOT GUESSED. A folder may hold a readme next
+  // to the score, so the text files are opened and the one that starts
+  // like a score ("1=C 4/4 tempo=96") is the score.
+  const looksLikeScore = async (name) => {
+    try {
+      const res = await fetch(MEDIA + name, { cache: 'no-store' });
+      if (!res.ok) return false;
+      const text = await res.text();
+      return /^\s*[1-7]\s*=/m.test(text) || /\|\s*\n/.test(text);
+    } catch (e) { return false; }
+  };
+  const pick = async (kind, taken) => {
+    if (found[kind]) return;
+    const exts = BY_EXTENSION[kind] || [];
+    const names = listed.filter((name) => !taken.has(name) &&
+      exts.some((e) => name.toLowerCase().endsWith(e)));
+    if (kind === 'jianpu') {
+      for (const name of names) {
+        if (await looksLikeScore(name)) { found[kind] = name; taken.add(name); return; }
+      }
+    }
+    if (names.length) {
+      found[kind] = names[0];
+      taken.add(names[0]);
+    }
+  };
+  const taken = new Set(Object.values(found).filter(Boolean));
+  for (const kind of ['jianpu', 'audio', 'midi', 'timing', 'image']) await pick(kind, taken);
+  // The timing file is JSON, not a score: it is named by its own name.
+  if (!found.timing) {
+    for (const name of listed) {
+      if (name.toLowerCase().endsWith('.json') && !name.toLowerCase().includes('song')) {
+        found.timing = name;
+        break;
+      }
     }
   }
   return found;

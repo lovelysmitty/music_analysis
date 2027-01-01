@@ -27,6 +27,12 @@ Drop the files in and the page finds them. Nothing else is needed.
 With no manifest the page looks for `jianpu.txt`, `song.mp3`, `song.mid`
 and `timing.json` in `media/`.
 
+If the usual names are not there, the page reads the folder itself and
+takes the first file of each kind — so a recording called anything at
+all (`Twinkle Twinkle.mpeg`, say) is found. When more than one text file
+is there, the score is the one that starts like a score (`1=C 4/4` and
+bar lines), not the first one alphabetically.
+
 ### The 簡譜 text
 
 ```
@@ -66,7 +72,18 @@ builds have no MP3 decoder — it falls back to singing and says so.
 ```
 python3 tools/make_demo.py                     # a demo song: 簡譜, MIDI and mp3
 python3 tools/midi_to_jianpu.py song.mid       # a MIDI turned into a 簡譜
+python3 tools/analyse_audio.py song.mpeg       # a recording turned into a 簡譜
 ```
+
+`analyse_audio.py` reads the sound itself and works out the melody, the
+beats and the key, then writes the score, a MIDI and the exact note
+times. So a recording on its own is enough: the page colours the score
+from the recording's own clock. The pitches come from the autocorrelation
+of each short window of sound; the notes are the runs of windows that
+hold the same pitch; two notes of the same pitch in a row are told apart
+by the jump in the loudness that comes with a new note; the beat is the
+strongest interval between the starts of the notes; and the key is the
+one of the twelve that the melody fits best.
 
 `make_demo.py` writes "Twinkle, Twinkle, Little Star" — public domain, so
 nothing here belongs to anyone — as the three files the page reads, all
@@ -91,7 +108,7 @@ styles.css          the look
 lib/jianpu.js       the 簡譜 reader: a numbered score becomes notes with timing
 lib/midi.js         a small MIDI reader: the notes and their times
 lib/synth.js        the voice, for when there is no recording
-tools/              the demo song and the MIDI to 簡譜 converter
+tools/              the demo song, the MIDI converter and the recording analyser
 test/               the tests
 ```
 
