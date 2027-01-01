@@ -1,0 +1,225 @@
+/* THE KARAOKE SCORE.
+   Three states for a note:
+     - unsung  : dim, the note is still to come
+     - sung    : warm, the note has been sung
+     - now     : lit, the note is sounding
+   The underlines of the 簡譜 are drawn as a stack of shadows under the
+   digit, and the octave dots as a mark above it, so the score reads as
+   music and not as a list of numbers.
+*/
+
+:root {
+  --bg: #0d1117;
+  --panel: #161b22;
+  --line: #263041;
+  --unsung: #55627a;
+  --sung: #f0a35e;
+  --now: #6fe3ff;
+  --text: #e6edf3;
+  --dim: #8b98ab;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Noto Sans CJK TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.wrap {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 24px 20px 60px;
+}
+
+header h1 {
+  margin: 0 0 4px;
+  font-size: 22px;
+  letter-spacing: 0.02em;
+}
+
+header .meta {
+  color: var(--dim);
+  font-size: 13px;
+  margin-bottom: 16px;
+}
+
+/* --- the score --------------------------------------------------------- */
+.score-frame {
+  position: relative;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+#score {
+  height: 62vh;
+  min-height: 320px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 45vh 24px;
+  scrollbar-width: thin;
+  scroll-behavior: smooth;
+  /* The edges fade, so the music runs off into the dark. */
+  mask-image: linear-gradient(to bottom, transparent 0, #000 18%, #000 82%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18%, #000 82%, transparent 100%);
+}
+
+.bar {
+  display: flex;
+  align-items: flex-end;
+  gap: 18px;
+  min-height: 92px;
+  padding: 6px 4px;
+  border-left: 2px solid transparent;
+  transition: border-color 0.25s ease;
+}
+
+.bar.playing { border-left-color: var(--now); }
+
+.bar-no {
+  color: #3b4657;
+  font-size: 12px;
+  align-self: center;
+  min-width: 20px;
+  text-align: right;
+}
+
+.note {
+  position: relative;
+  display: inline-block;
+  min-width: 34px;
+  text-align: center;
+  font-size: 40px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--unsung);
+  cursor: pointer;
+  transition: color 0.12s linear, transform 0.12s ease, text-shadow 0.12s linear;
+  user-select: none;
+}
+
+.note .digits {
+  display: inline-block;
+  /* The underlines of the 簡譜: one shadow for an eighth, two for a
+     sixteenth. */
+}
+
+.note.sung { color: var(--sung); }
+
+.note.now {
+  color: var(--now);
+  transform: scale(1.22);
+  text-shadow: 0 0 18px rgba(111, 227, 255, 0.55);
+}
+
+.note.rest { color: #39424f; }
+
+/* The octave marks. */
+.note .octave {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 15px;
+  line-height: 1;
+  color: inherit;
+  opacity: 0.85;
+}
+
+.note .octave.up { top: -13px; }
+.note .octave.down { bottom: -13px; }
+
+/* The beams, drawn as shadows under the digit. */
+.note.beam1 .digits { box-shadow: 0 3px 0 0 currentColor; }
+.note.beam2 .digits { box-shadow: 0 3px 0 0 currentColor, 0 6px 0 0 currentColor; }
+.note.beam3 .digits { box-shadow: 0 3px 0 0 currentColor, 0 6px 0 0 currentColor, 0 9px 0 0 currentColor; }
+
+/* --- the transport ----------------------------------------------------- */
+.transport {
+  position: sticky;
+  bottom: 0;
+  margin-top: 18px;
+  background: linear-gradient(to top, var(--bg) 60%, transparent);
+  padding: 14px 0 4px;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+button {
+  background: #1f2937;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 9px 16px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+button:hover { background: #273347; }
+button.primary { background: #1d4ed8; border-color: #2563eb; }
+button.primary:hover { background: #2563eb; }
+
+#progress {
+  flex: 1 1 220px;
+  height: 8px;
+  background: #202836;
+  border-radius: 6px;
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+}
+
+#progressFill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+  background: linear-gradient(90deg, var(--sung), var(--now));
+}
+
+.clock {
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+  font-size: 13px;
+  min-width: 108px;
+  text-align: right;
+}
+
+.now-playing {
+  color: var(--now);
+  font-size: 13px;
+  min-height: 18px;
+  margin-top: 6px;
+}
+
+.status {
+  margin-top: 16px;
+  color: var(--dim);
+  font-size: 13px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.status .warn { color: #f0a35e; }
+.status code {
+  background: #0b0f16;
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+
+.hint {
+  color: #6b7789;
+  font-size: 12px;
+  margin-top: 10px;
+}

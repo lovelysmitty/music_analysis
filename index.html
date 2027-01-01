@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>簡譜 karaoke</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 id="title">簡譜 karaoke</h1>
+    <div class="meta" id="meta">loading…</div>
+  </header>
+
+  <div class="score-frame">
+    <div id="score" aria-label="the score"></div>
+  </div>
+
+  <div class="transport">
+    <div class="controls">
+      <button id="btnBack" title="back five seconds">⏪</button>
+      <button id="btnPlay" class="primary" title="play or pause (space)">▶</button>
+      <button id="btnFwd" title="forward five seconds">⏩</button>
+      <div id="progress"><div id="progressFill"></div></div>
+      <div class="clock" id="clock">00:00 / 00:00</div>
+    </div>
+    <div class="now-playing" id="nowPlaying"></div>
+  </div>
+
+  <div class="status" id="status"></div>
+  <div class="hint">
+    Space plays and pauses. ← and → jump five seconds. Click a note to go to it.
+    The score follows the music: the note that is sounding is lit, the notes already
+    sung stay warm, and the page scrolls to keep the music in view.
+  </div>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,2 +1,100 @@
-# music_analysis
-music_analysis
+# 簡譜 karaoke
+
+A karaoke page for a numbered score (簡譜). The music plays, the score is
+coloured as it goes — the note that is sounding is lit, the notes already
+sung stay warm, the notes still to come are dim — and the page scrolls to
+keep the music in view.
+
+It is a static page: no build step, no CDN, no network. Open it on the
+machine that has the music on it.
+
+```
+python3 -m http.server 8931      # then open http://127.0.0.1:8931/
+```
+
+## What goes in `media/`
+
+Drop the files in and the page finds them. Nothing else is needed.
+
+| file | what it is | needed |
+| --- | --- | --- |
+| `jianpu.txt` | the numbered score | yes (or a MIDI) |
+| `song.mp3` | the recording (`.m4a`, `.ogg`, `.wav` also work) | optional |
+| `song.mid` | the MIDI | optional |
+| `timing.json` | the exact milliseconds of every note | optional |
+| `song.json` | a manifest that names the files above | optional |
+
+With no manifest the page looks for `jianpu.txt`, `song.mp3`, `song.mid`
+and `timing.json` in `media/`.
+
+### The 簡譜 text
+
+```
+1=C 4/4 ♩=96
+1 1 5 5 | 6 6 5 - | 4 4 3 3 | 2 2 1 - |
+```
+
+- the first line is the key, the metre and the tempo: `1=C 4/4 ♩=96`
+- `0` is a rest, `1`–`7` are the degrees of the scale
+- `'` after a digit is an octave up, `,` an octave down
+- `_` is a beam: one is an eighth, two a sixteenth
+- `.` is a dot: the note is one half longer
+- `-` holds the note for one more beat of the metre
+- `|` is the barline
+
+### The timing
+
+The clock is the recording's own clock, and the colours follow it. The
+note times come from, in order of preference:
+
+1. **`timing.json`** — the exact times, when the recording does not
+   follow the written tempo:
+   ```json
+   [{"start_ms": 0, "end_ms": 625}, {"start_ms": 625, "end_ms": 1250}]
+   ```
+   One entry per note, in the order of the score.
+2. **the MIDI file** — the note on and note off times of the recording.
+3. **the 簡譜 itself** — the notation says how long each note is.
+
+If there is no recording, the page sings the score itself (from the MIDI
+or the notation) and uses the browser's own audio clock, so the colours
+still move. If the browser cannot play the recording at all — some
+builds have no MP3 decoder — it falls back to singing and says so.
+
+## The tools
+
+```
+python3 tools/make_demo.py                     # a demo song: 簡譜, MIDI and mp3
+python3 tools/midi_to_jianpu.py song.mid       # a MIDI turned into a 簡譜
+```
+
+`make_demo.py` writes "Twinkle, Twinkle, Little Star" — public domain, so
+nothing here belongs to anyone — as the three files the page reads, all
+written from one list of notes so they agree with each other.
+
+`midi_to_jianpu.py` writes the numbered score from a MIDI: the melody
+becomes the degrees, the lengths become the underlines and the dashes,
+and the key is worked out from how the tune fits the scale and where it
+ends.
+
+## The keys
+
+Space plays and pauses. ← and → jump five seconds. Click a note to go to
+it. The progress bar can be clicked too.
+
+## The files
+
+```
+index.html          the page
+app.js              the player: the score, the clock, the colours, the scroll
+styles.css          the look
+lib/jianpu.js       the 簡譜 reader: a numbered score becomes notes with timing
+lib/midi.js         a small MIDI reader: the notes and their times
+lib/synth.js        the voice, for when there is no recording
+tools/              the demo song and the MIDI to 簡譜 converter
+test/               the tests
+```
+
+This project stands on its own. It shares no code with the Adult Vocab
+podcast project; only the idea — colour the words by the time in the
+audio — was carried over.
