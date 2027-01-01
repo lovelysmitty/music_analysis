@@ -26,11 +26,19 @@ node tools/build_player.mjs --embed-audio      # and the recording inside it
 
 ## What is in `media/` now
 
-- `song.mp3` — the recording.
-- `jianpu.txt` — the numbered score of that recording, worked out from
-  the recording itself by `tools/analyse_audio.py`.
-- `timing.json` — the exact milliseconds of every one of the 579 notes.
-- `song.mid` — the same melody as a MIDI file.
+- `song.mid` — **the music**: the official MIDI of 周深《大魚》(Big Fish),
+  four instruments, ♩=135, 5:17. The page plays it and the score is
+  coloured against it, so the colour and the sound cannot drift apart.
+- `jianpu.txt` — **the score**: the two handwritten 簡譜 pages, read by
+  eye into text (281 notes, 59 bars, `1=C 4/4`).
+- `timing.json` — the milliseconds at which each of those 281 notes is
+  sung, worked out against the MIDI (`tools/timing_from_midi.mjs` and
+  the alignment described below).
+- `score-page1.jpg`, `score-page2.jpg` — the two handwritten pages the
+  score was read from.
+- `recording.mp3` — the recording that came with the song, kept as a
+  reference. The page does not play it: its length and its phrasing are
+  not the song's, so the colours would drift.
 - `demo/` — the demo song (a public-domain tune) and its score.
 
 ## What goes in `media/`
@@ -40,8 +48,8 @@ Drop the files in and the page finds them. Nothing else is needed.
 | file | what it is | needed |
 | --- | --- | --- |
 | `jianpu.txt` | the numbered score | yes (or a MIDI) |
+| `song.mid` | the MIDI — the music the page plays | yes, if there is a score |
 | `song.mp3` | the recording (`.m4a`, `.ogg`, `.wav` also work) | optional |
-| `song.mid` | the MIDI | optional |
 | `timing.json` | the exact milliseconds of every note | optional |
 | `song.json` | a manifest that names the files above | optional |
 
@@ -53,6 +61,16 @@ takes the first file of each kind — so a recording called anything at
 all (`Twinkle Twinkle.mpeg`, say) is found. When more than one text file
 is there, the score is the one that starts like a score (`1=C 4/4` and
 bar lines), not the first one alphabetically.
+
+### Where the score came from
+
+The score is the two handwritten 簡譜 pages of 周深《大魚》, read by eye
+into `media/jianpu.txt`. The official MIDI is the authority for when
+each note is sung: the score's own rhythm is the recording's (each beat
+of the score is two beats of the file), so every note was found at the
+moment it is sung. The score's first line matches the official MIDI
+note for note, and the score starts at 45.1 s, where the singing
+starts.
 
 ### The 簡譜 text
 
@@ -94,6 +112,9 @@ builds have no MP3 decoder — it falls back to singing and says so.
 python3 tools/make_demo.py                     # a demo song: 簡譜, MIDI and mp3
 python3 tools/midi_to_jianpu.py song.mid       # a MIDI turned into a 簡譜
 python3 tools/analyse_audio.py song.mpeg       # a recording turned into a 簡譜
+node tools/score_to_midi.mjs                   # the 簡譜 turned into a MIDI
+node tools/timing_from_midi.mjs                # the MIDI's note times
+node tools/dump_midi.mjs media/song.mid        # what is in the file
 ```
 
 `analyse_audio.py` reads the sound itself and works out the melody, the

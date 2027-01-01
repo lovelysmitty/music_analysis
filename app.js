@@ -23,8 +23,10 @@ const MEDIA = 'media/';
 // The usual names, tried first.
 const CANDIDATES = {
   jianpu: ['jianpu.txt', 'score.txt', '简谱.txt', 'jianpu.jpu'],
+  // The recording is not looked for: the MIDI is the music. A file
+  // called recording.mp3 sits beside it as a reference.
   audio: ['song.mp3', 'song.m4a', 'song.ogg', 'song.wav', 'song.mp4', 'song.mpeg',
-    'song.mpg', 'audio.mp3', 'audio.mpeg', 'music.mp3', 'recording.mp3'],
+    'song.mpg', 'audio.mp3', 'audio.mpeg', 'music.mp3'],
   midi: ['song.mid', 'song.midi', 'music.mid', 'music.midi'],
   timing: ['timing.json'],
 };
@@ -179,7 +181,18 @@ async function loadScore(media) {
 
   // --- the MIDI ------------------------------------------------------------
   let midi = null;
-  if (media.midi) {
+  if (media.midiData != null) {
+    // The MIDI is inside the page: that is what lets the single file
+    // work when it is opened straight from the disk.
+    try {
+      const raw = atob(String(media.midiData));
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+      midi = parseMidi(bytes.buffer);
+    } catch (e) {
+      problems.push('the MIDI could not be read: ' + e.message);
+    }
+  } else if (media.midi) {
     try {
       const buf = await (await fetch(MEDIA + media.midi, { cache: 'no-store' })).arrayBuffer();
       midi = parseMidi(buf);
@@ -213,6 +226,11 @@ async function loadScore(media) {
     }));
     timingSource = 'the 簡譜 (♩=' + score.bpm + ')';
   }
+
+  // The MIDI's own notes are the music: the browser plays them, and
+  // the score is coloured against them.
+  state.midiNotes = midi ? midi.notes : [];
+  state.melodyChannel = melodyOf(midi).length ? melodyOf(midi)[0].channel : 0;
 
   // The MIDI's own notes are the timing when the score and the MIDI
   // describe the same tune: the note count is the check.
@@ -273,7 +291,18 @@ async function loadScore(media) {
 function startSinger() {
   if (state.singer) return;
   const singer = createSinger();
-  singer.load(state.notes.filter((n) => n.pitch != null));
+  if (state.midiNotes && state.midiNotes.length) {
+    // The MIDI is the music: the melody loud, the accompaniment behind
+    // it.
+    singer.load(state.midiNotes.map((n) => ({
+      pitch: n.midi,
+      startMs: n.startMs,
+      endMs: n.endMs,
+      gain: n.channel === state.melodyChannel ? 1 : 0.32,
+    })));
+  } else {
+    singer.load(state.notes.filter((n) => n.pitch != null));
+  }
   state.singer = singer;
   state.durationMs = Math.max(state.durationMs, singer.durationMs);
   if (state.recordingNote) state.recordingNote = state.recordingNote;
@@ -418,7 +447,10 @@ async function play() {
       el('meta').textContent = el('meta').textContent + '  ·  ' + state.recordingNote;
     }
   } else if (state.singer) {
-    state.singer.play(positionMs());
+    // The song begins before the score does; the music starts where
+    // the score starts.
+    const first = state.notes.length ? state.notes[0].startMs : 0;
+    state.singer.play(positionMs() || first);
     state.playing = true;
   }
   el('btnPlay').textContent = '❚❚';

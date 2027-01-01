@@ -37,16 +37,16 @@ const timingPath = path.join(ROOT, 'media', 'timing.json');
 if (fs.existsSync(timingPath)) {
   try { timingData = JSON.parse(fs.readFileSync(timingPath, 'utf8')); } catch (e) { timingData = null; }
 }
-let audioData = null;
-// The recording sits next to the page in the folder, so the zip of the
-// repository works as it is.
-let audioName = 'media/song.mp3';
-if (embedAudio) {
-  const audioPath = path.join(ROOT, 'media', 'song.mp3');
-  if (fs.existsSync(audioPath)) {
-    audioData = 'data:audio/mpeg;base64,' + fs.readFileSync(audioPath).toString('base64');
-  }
+// THE MIDI GOES INSIDE. The music is the MIDI, so the single file
+// carries it: that is what lets the page work when it is opened
+// straight from the disk, with no server and no network.
+let midiData = null;
+const midiPath = path.join(ROOT, 'media', 'song.mid');
+if (fs.existsSync(midiPath)) {
+  midiData = fs.readFileSync(midiPath).toString('base64');
 }
+// The recording sits next to the page in the folder as a reference: it
+// is not what the page plays.
 
 const config = {
   title,
@@ -54,8 +54,12 @@ const config = {
   jianpuText: jianpu,
   timing: timingData ? 'timing.json' : null,
   timingData,
-  audio: audioName,
-  audioData,
+  midi: midiData ? 'song.mid' : null,
+  midiData,
+  // The music is the MIDI; the recording is only a reference file, so
+  // the page does not play it.
+  audio: null,
+  audioData: null,
 };
 if (!jianpu) {
   console.log('there is no media/jianpu.txt: the file will be built without a score');
@@ -113,6 +117,6 @@ ${app}
 
 const out = path.join(ROOT, 'player.html');
 fs.writeFileSync(out, html);
-console.log('wrote %s (%.1f MB)' % (out, html.length / 1024 / 1024));
-if (audioData) console.log('  the recording is inside the file');
-else console.log('  the recording is the file song.mp3 next to it');
+console.log('wrote ' + out + ' (' + (html.length / 1024 / 1024).toFixed(1) + ' MB)');
+if (midiData) console.log('  the MIDI is inside the file (' + (midiData.length / 1024).toFixed(0) + ' KB)');
+console.log('  the recording is the file recording.mp3 next to it');
